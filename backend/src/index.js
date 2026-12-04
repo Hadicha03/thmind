@@ -1,13 +1,33 @@
 import express from "express";
 import cors from "cors";
 import jwt from "jsonwebtoken";
+import crypto from "node:crypto";
+import path from "node:path";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { db } from "./db.js";
 import { runChecks, validateSpec } from "./checker.js";
 import { analyzeCodeWithAi } from "./ai.js";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
-const JWT_SECRET = process.env.JWT_SECRET || "thmind-student-jwt-secret-2026";
+const isProduction = process.env.NODE_ENV === "production";
+const HOST = process.env.HOST || (isProduction || process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
+
+if (isProduction && !process.env.JWT_SECRET) {
+  console.warn("⚠️ JWT_SECRET env o'zgaruvchisi topilmadi — vaqtinchalik random kalit ishlatiladi. Doimiy sessiya uchun Render Environment'da JWT_SECRET belgilang.");
+}
+if (isProduction && !process.env.ADMIN_PASSWORD) {
+  console.warn("⚠️ ADMIN_PASSWORD env o'zgaruvchisi topilmadi — standart parol ishlatiladi. Render Environment'da ADMIN_PASSWORD belgilang.");
+}
+
+const JWT_SECRET =
+  process.env.JWT_SECRET ||
+  (isProduction ? crypto.randomBytes(32).toString("hex") : "thmind-student-jwt-secret-2026");
+const frontendDist = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../frontend/dist"
+);
 
 function signStudentToken(user) {
   return jwt.sign(
@@ -53,14 +73,14 @@ function requireAdmin(req, res, next) {
   const adminPassHeader = req.headers["x-admin-password"];
   const authHeader = req.headers.authorization;
   const currentSettings = db.getFullSettings();
-  const validPassword = currentSettings.admin_password || "admin";
+  const validPassword = process.env.ADMIN_PASSWORD || currentSettings.admin_password || "admin";
 
   let provided = adminPassHeader;
   if (!provided && authHeader && authHeader.startsWith("Bearer ")) {
     provided = authHeader.slice(7).trim();
   }
 
-  if (provided === validPassword || provided === "thmind-master-key-2026") {
+  if (provided === validPassword) {
     return next();
   }
 
@@ -404,9 +424,9 @@ app.get("/api/certificates", (req, res) => {
 app.post("/api/admin/login", (req, res) => {
   const { password } = req.body;
   const currentSettings = db.getFullSettings();
-  const validPassword = currentSettings.admin_password || "admin";
+  const validPassword = process.env.ADMIN_PASSWORD || currentSettings.admin_password || "admin";
 
-  if (password === validPassword || password === "thmind-master-key-2026") {
+  if (password === validPassword) {
     return res.json({
       success: true,
       message: "Admin tizimiga xush kelibsiz",
@@ -546,6 +566,18 @@ app.post("/api/admin/reset", requireAdmin, (req, res) => {
   res.json({ success: true, message: "Ma'lumotlar bazasi standart holatga qaytarildi" });
 });
 
+if (existsSync(frontendDist)) {
+  app.use(express.static(frontendDist));
+  app.get("*", (req, res, next) => {
+    if (req.path.startsWith("/api/")) {
+      return res.status(404).json({ error: "API endpoint topilmadi." });
+    }
+    res.sendFile(path.join(frontendDist, "index.html"), (err) => {
+      if (err) next(err);
+    });
+  });
+}
+
 process.on("uncaughtException", (err) => {
   console.error("⚠️ [Kutilmagan xatolik (uncaughtException)]:", err);
 });
@@ -554,8 +586,8 @@ process.on("unhandledRejection", (reason) => {
   console.error("⚠️ [Kutilmagan rad etish (unhandledRejection)]:", reason);
 });
 
-const server = app.listen(PORT, "127.0.0.1", () => {
-  console.log(`🚀 TH Mind Backend serveri ishga tushdi: http://127.0.0.1:${PORT}`);
+const server = app.listen(PORT, HOST, () => {
+  console.log(`🚀 TH Mind serveri ishga tushdi: http://${HOST}:${PORT}`);
 });
 
 server.on("error", (err) => {
