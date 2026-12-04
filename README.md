@@ -74,4 +74,12 @@ Brauzerda Dev Manager ko'rsatgan Frontend manzilini oching (odatda **`http://127
 ---
 
 ## 🔑 Admin Kirish Ma'lumotlari
-- **Admin Paroli:** `admin` (Admin panel sozlamalaridan xohlagan paytda o'zgartirishingiz mumkin).
+- **Mahalliy admin paroli:** `admin`.
+- **Render'da:** deploy vaqtida `ADMIN_PASSWORD` muhit o'zgaruvchisini belgilang.
+
+## 🌐 Render'ga Joylash
+1. GitHub'dagi `Hadicha03/thmind` repozitoriyasini Render'ga ulang va deploy qilmoqchi bo'lgan branchni tanlang.
+2. Render `render.yaml` sozlamalari orqali build va serverni ishga tushiradi. `ADMIN_PASSWORD` uchun kuchli, noyob parol kiriting; `JWT_SECRET` avtomatik yaratiladi.
+3. Deploy muvaffaqiyatli tugagach, Render sizga `https://...onrender.com` ko'rinishidagi ommaviy sayt havolasini beradi.
+
+Backend ma'lumotlarni `backend/data/db.json` faylida saqlaydi. Doimiy o'quvchi ma'lumotlari uchun hostingda persistent disk yoki doimiy ma'lumotlar bazasini sozlang.
