@@ -6,7 +6,7 @@ import bcrypt from "bcryptjs";
 import { catalog } from "./seed.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve(__dirname, "../data");
+const dataDir = path.resolve(__dirname, "../data");
 const dbPath = path.join(dataDir, "db.json");
 
 function ensureDirectory() {
@@ -88,7 +88,7 @@ function buildInitialData() {
       gemini_api_key: "",
       gemini_model: "gemini-1.5-flash",
       use_real_ai: false,
-      admin_password: process.env.ADMIN_PASSWORD || "admin", // default easy admin password
+      admin_password: "admin", // default easy admin password
       system_prompt:
         "Siz TH Mind platformasining mehribon, tajribali va do'stona AI ustozisiz. O'quvchilarga xatolarini o'zbek tilida aniq, tushunarli va rag'batlantiruvchi tarzda tushuntirib bering.",
     },
@@ -191,6 +191,54 @@ class Database {
         if (includeSecrets) return t;
         return stripSecrets(t);
       });
+  }
+
+  getOrderedTasksByTrack(slug) {
+    const modules = this.getModulesByTrackSlug(slug);
+    const trackTasks = this.data.tasks.filter((t) => t.track_slug === slug);
+    const ordered = [];
+    const seen = new Set();
+
+    for (const mod of modules) {
+      const modTasks = trackTasks
+        .filter((t) => t.module_id === mod.id)
+        .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+      for (const task of modTasks) {
+        ordered.push(task);
+        seen.add(task.id);
+      }
+    }
+
+    // Append any tasks whose module_id doesn't match a known module
+    const remaining = trackTasks
+      .filter((t) => !seen.has(t.id))
+      .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+    ordered.push(...remaining);
+
+    return ordered;
+  }
+
+  getTaskAccessForTrack(userId, slug) {
+    const passedSet = new Set(userId ? this.getUserProgress(userId).passed_tasks : []);
+    const orderedTasks = this.getOrderedTasksByTrack(slug);
+    const accessMap = new Map();
+    let canUnlockNext = true;
+
+    for (const task of orderedTasks) {
+      const isPassed = passedSet.has(task.id);
+      const unlocked = canUnlockNext;
+      accessMap.set(task.id, { unlocked, isPassed });
+      canUnlockNext = unlocked && isPassed;
+    }
+
+    return accessMap;
+  }
+
+  getTaskAccess(userId, taskId) {
+    const task = this.data.tasks.find((t) => t.id === taskId);
+    if (!task) return { unlocked: false, isPassed: false };
+    const accessMap = this.getTaskAccessForTrack(userId, task.track_slug);
+    return accessMap.get(taskId) || { unlocked: false, isPassed: false };
   }
 
   getAllTasks(includeSecrets = false) {
@@ -307,35 +355,62 @@ class Database {
     return { user: safeUser };
   }
 
-  createSession(userId) {
-    if (!this.data.sessions) this.data.sessions = [];
-    const token = crypto.randomBytes(32).toString("hex");
-    this.data.sessions.push({ token, user_id: userId, created_at: new Date().toISOString() });
+  updateUserProfile(userId, updates = {}) {
+    if (!this.data.users) return null;
+    const idx = this.data.users.findIndex((u) => u.id === userId);
+    if (idx === -1) return null;
+    const current = this.data.users[idx];
+    const next = { ...current };
+    if (typeof updates.name === "string" && updates.name.trim()) {
+      next.name = updates.name.trim();
+    }
+    if (typeof updates.last_track_slug === "string" && updates.last_track_slug.trim()) {
+      next.last_track_slug = updates.last_track_slug.trim();
+    }
+    this.data.users[idx] = next;
     this.save();
-    return token;
-  }
-
-  getUserBySession(token) {
-    if (!token) return null;
-    const session = (this.data.sessions || []).find((s) => s.token === token);
-    const user = session && this.findUserById(session.user_id);
-    if (!user) return null;
-    const { password_hash, ...safeUser } = user;
+    const { password_hash: _, ...safeUser } = next;
     return safeUser;
   }
 
-  deleteSession(token) {
-    this.data.sessions = (this.data.sessions || []).filter((s) => s.token !== token);
-    this.save();
+  migrateGuestProgress(fromUserId, toUserId) {
+    if (!fromUserId || !toUserId || fromUserId === toUserId) return;
+    // Only migrate if source is NOT a registered user account
+    if (this.findUserById(fromUserId)) return;
+
+    let changed = false;
+    (this.data.submissions || []).forEach((s) => {
+      if (s.user_id === fromUserId) {
+        s.user_id = toUserId;
+        changed = true;
+      }
+    });
+    (this.data.certificates || []).forEach((c) => {
+      if (c.user_id === fromUserId) {
+        c.user_id = toUserId;
+        changed = true;
+      }
+    });
+    if (this.data.passed_tasks_by_user?.[fromUserId]) {
+      const targetSet = new Set([
+        ...(this.data.passed_tasks_by_user[toUserId] || []),
+        ...this.data.passed_tasks_by_user[fromUserId],
+      ]);
+      this.data.passed_tasks_by_user[toUserId] = [...targetSet];
+      delete this.data.passed_tasks_by_user[fromUserId];
+      changed = true;
+    }
+    if (changed) this.save();
   }
 
-  updateUserName(userId, name) {
-    const user = this.findUserById(userId);
-    if (!user) return null;
-    user.name = String(name).trim();
+  resetUserProgress(userId) {
+    if (!userId) return;
+    this.data.submissions = (this.data.submissions || []).filter((s) => s.user_id !== userId);
+    this.data.certificates = (this.data.certificates || []).filter((c) => c.user_id !== userId);
+    if (this.data.passed_tasks_by_user) {
+      delete this.data.passed_tasks_by_user[userId];
+    }
     this.save();
-    const { password_hash, ...safeUser } = user;
-    return safeUser;
   }
 
   getAllUsers() {
@@ -376,6 +451,13 @@ class Database {
       created_at: new Date().toISOString(),
     };
     this.data.submissions.unshift(newSub);
+    // Persist passed task permanently so student progress is never lost on log rotation
+    if (newSub.passed && newSub.user_id && newSub.task_id) {
+      if (!this.data.passed_tasks_by_user) this.data.passed_tasks_by_user = {};
+      const current = new Set(this.data.passed_tasks_by_user[newSub.user_id] || []);
+      current.add(newSub.task_id);
+      this.data.passed_tasks_by_user[newSub.user_id] = [...current];
+    }
     // keep latest 500 submissions
     if (this.data.submissions.length > 500) {
       this.data.submissions = this.data.submissions.slice(0, 500);
@@ -394,7 +476,8 @@ class Database {
 
   getUserProgress(userId, trackSlug = null) {
     const userSubs = this.data.submissions.filter((s) => s.user_id === userId && s.passed);
-    const passedTaskIds = [...new Set(userSubs.map((s) => s.task_id))];
+    const savedPassed = this.data.passed_tasks_by_user?.[userId] || [];
+    const passedTaskIds = [...new Set([...savedPassed, ...userSubs.map((s) => s.task_id)])];
 
     const tracks = this.getTracks();
     const progressByTrack = {};
@@ -461,8 +544,8 @@ class Database {
       grade: "A'lo (100%)",
       created_at: new Date().toISOString(),
       verified: true,
-      issuer: "TH Mind IT Akademiyasi",
-      instructor: "TH Mind Katta Dasturchilar Hay'ati",
+      issuer: "THmind Online O'quv Markazi",
+      instructor: "Halimjonova Hadicha",
     };
 
     this.data.certificates.unshift(newCert);
