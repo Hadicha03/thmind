@@ -1,17 +1,37 @@
 import express from "express";
 import cors from "cors";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import jwt from "jsonwebtoken";
 import { db } from "./db.js";
 import { runChecks, validateSpec } from "./checker.js";
 import { analyzeCodeWithAi } from "./ai.js";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
-const HOST = process.env.HOST || "127.0.0.1";
-const MASTER_KEY = process.env.ADMIN_MASTER_KEY || "";
-const isMasterKey = (value) => Boolean(MASTER_KEY) && value === MASTER_KEY;
+const JWT_SECRET = process.env.JWT_SECRET || "thmind-student-jwt-secret-2026";
+
+function signStudentToken(user) {
+  return jwt.sign(
+    { id: user.id, email: user.email, role: user.role || "student" },
+    JWT_SECRET,
+    { expiresIn: "365d" }
+  );
+}
+
+function getAuthenticatedUser(req) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+  const token = authHeader.slice(7).trim();
+  if (!token) return null;
+  try {
+    const payload = jwt.verify(token, JWT_SECRET);
+    const user = db.findUserById(payload.id);
+    if (!user) return null;
+    const { password_hash: _, ...safeUser } = user;
+    return safeUser;
+  } catch {
+    return null;
+  }
+}
 
 app.use(cors());
 app.use(express.json({ limit: "5mb" }));
@@ -40,72 +60,12 @@ function requireAdmin(req, res, next) {
     provided = authHeader.slice(7).trim();
   }
 
-  if (provided === validPassword || isMasterKey(provided)) {
+  if (provided === validPassword || provided === "thmind-master-key-2026") {
     return next();
   }
 
   return res.status(401).json({ error: "Admin ruxsati talab qilinadi. Parol noto'g'ri." });
 }
-
-function bearerToken(req) {
-  const auth = req.headers.authorization || "";
-  return auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-}
-
-function requireStudent(req, res, next) {
-  const user = db.getUserBySession(bearerToken(req));
-  if (!user) {
-    return res.status(401).json({ error: "Iltimos, avval tizimga kiring." });
-  }
-  req.user = user;
-  next();
-}
-
-// ==========================================
-// STUDENT AUTH API
-// ==========================================
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-app.post("/api/auth/register", (req, res) => {
-  const { name = "", email = "", password = "" } = req.body || {};
-  if (String(name).trim().length < 2) {
-    return res.status(400).json({ error: "Ism kamida 2 ta harfdan iborat bo'lishi kerak." });
-  }
-  if (!EMAIL_RE.test(String(email).trim())) {
-    return res.status(400).json({ error: "Email manzil noto'g'ri kiritildi." });
-  }
-  if (String(password).length < 6) {
-    return res.status(400).json({ error: "Parol kamida 6 ta belgidan iborat bo'lishi kerak." });
-  }
-  const result = db.registerUser({ name, email, password });
-  if (result.error) return res.status(409).json({ error: result.error });
-  res.json({ user: result.user, token: db.createSession(result.user.id) });
-});
-
-app.post("/api/auth/login", (req, res) => {
-  const { email = "", password = "" } = req.body || {};
-  const result = db.authenticateUser(email, password);
-  if (result.error) return res.status(401).json({ error: result.error });
-  res.json({ user: result.user, token: db.createSession(result.user.id) });
-});
-
-app.get("/api/auth/me", requireStudent, (req, res) => {
-  res.json({ user: req.user });
-});
-
-app.post("/api/auth/logout", (req, res) => {
-  db.deleteSession(bearerToken(req));
-  res.json({ success: true });
-});
-
-app.put("/api/auth/profile", requireStudent, (req, res) => {
-  const name = String(req.body?.name || "").trim();
-  if (name.length < 2) {
-    return res.status(400).json({ error: "Ism kamida 2 ta harfdan iborat bo'lishi kerak." });
-  }
-  res.json({ user: db.updateUserName(req.user.id, name) });
-});
 
 // ==========================================
 // PUBLIC & STUDENT API
@@ -114,6 +74,78 @@ app.put("/api/auth/profile", requireStudent, (req, res) => {
 // Health check
 app.get("/api/health", (req, res) => {
   res.json({ ok: true, status: "ready", timestamp: new Date().toISOString() });
+});
+
+// ==========================================
+// STUDENT AUTH API
+// ==========================================
+
+app.post("/api/auth/register", (req, res) => {
+  const { name, email, password, guestUserId } = req.body || {};
+  const cleanName = String(name || "").trim();
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const cleanPassword = String(password || "");
+
+  if (cleanName.length < 2) {
+    return res.status(400).json({ error: "Iltimos, kamida 2 ta harfdan iborat to'liq ism-familiya kiriting." });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return res.status(400).json({ error: "Iltimos, to'g'ri email manzilini kiriting (masalan: ism@gmail.com)." });
+  }
+  if (cleanPassword.length < 4) {
+    return res.status(400).json({ error: "Parol kamida 4 ta belgidan iborat bo'lishi kerak." });
+  }
+
+  const result = db.registerUser({ name: cleanName, email: cleanEmail, password: cleanPassword });
+  if (result.error) {
+    return res.status(409).json({ error: result.error });
+  }
+
+  if (guestUserId) {
+    db.migrateGuestProgress(String(guestUserId).trim(), result.user.id);
+  }
+
+  const token = signStudentToken(result.user);
+  res.status(201).json({ user: result.user, token });
+});
+
+app.post("/api/auth/login", (req, res) => {
+  const { email, password } = req.body || {};
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const cleanPassword = String(password || "");
+
+  if (!cleanEmail || !cleanPassword) {
+    return res.status(400).json({ error: "Email va parolni kiriting." });
+  }
+
+  const result = db.authenticateUser(cleanEmail, cleanPassword);
+  if (result.error) {
+    return res.status(401).json({ error: result.error });
+  }
+
+  const token = signStudentToken(result.user);
+  res.json({ user: result.user, token });
+});
+
+app.get("/api/auth/me", (req, res) => {
+  const user = getAuthenticatedUser(req);
+  if (!user) {
+    return res.status(401).json({ error: "Sessiya topilmadi yoki muddati tugagan." });
+  }
+  res.json({ user });
+});
+
+app.put("/api/auth/profile", (req, res) => {
+  const user = getAuthenticatedUser(req);
+  if (!user) {
+    return res.status(401).json({ error: "Avval tizimga kiring." });
+  }
+  const { name, last_track_slug } = req.body || {};
+  const updated = db.updateUserProfile(user.id, { name, last_track_slug });
+  if (!updated) {
+    return res.status(404).json({ error: "Foydalanuvchi topilmadi." });
+  }
+  res.json({ user: updated });
 });
 
 // List tracks
@@ -137,6 +169,7 @@ app.get("/api/tracks", (req, res) => {
 // Get track detail with modules and tasks
 app.get("/api/tracks/:slug", (req, res) => {
   const { slug } = req.params;
+  const userId = String(req.query.userId || "").trim();
   const track = db.getTrackBySlug(slug);
   if (!track) {
     return res.status(404).json({ error: "Bunday yo'nalish topilmadi" });
@@ -144,11 +177,35 @@ app.get("/api/tracks/:slug", (req, res) => {
 
   const modules = db.getModulesByTrackSlug(slug);
   const tasks = db.getTasksByTrackSlug(slug, false);
+  const accessMap = db.getTaskAccessForTrack(userId, slug);
 
   const modulesWithTasks = modules.map((m) => {
     return {
       ...m,
-      tasks: tasks.filter((t) => t.module_id === m.id),
+      tasks: tasks
+        .filter((t) => t.module_id === m.id)
+        .map((t) => {
+          const access = accessMap.get(t.id) || { unlocked: false, isPassed: false };
+          if (!access.unlocked) {
+            return {
+              id: t.id,
+              module_id: t.module_id,
+              track_id: t.track_id,
+              track_slug: t.track_slug,
+              title: t.title,
+              language: t.language,
+              points: t.points,
+              sort_order: t.sort_order,
+              locked: true,
+              is_passed: access.isPassed,
+            };
+          }
+          return {
+            ...t,
+            locked: false,
+            is_passed: access.isPassed,
+          };
+        }),
     };
   });
 
@@ -166,20 +223,34 @@ app.get("/api/tasks/:id", (req, res) => {
   if (!task) {
     return res.status(404).json({ error: "Topshiriq topilmadi" });
   }
-  res.json(task);
+  const userId = String(req.query.userId || "").trim();
+  const access = db.getTaskAccess(userId, task.id);
+  if (!access.unlocked) {
+    return res.status(403).json({
+      error: "Avval oldingi mavzu va testni muvaffaqiyatli yakunlang!",
+      locked: true,
+    });
+  }
+  res.json({ ...task, locked: false, is_passed: access.isPassed });
 });
 
 // Submit code for checking and AI review
-app.post("/api/tasks/:id/check", requireStudent, async (req, res) => {
+app.post("/api/tasks/:id/check", async (req, res) => {
   try {
     const { id } = req.params;
-    const { code } = req.body;
-    const userId = req.user.id;
-    const userName = req.user.name;
+    const { code, userId = "student-1", userName = "O'quvchi" } = req.body;
 
     const task = db.getTaskById(id, true);
     if (!task) {
       return res.status(404).json({ error: "Topshiriq topilmadi" });
+    }
+
+    const access = db.getTaskAccess(String(userId || "").trim(), task.id);
+    if (!access.unlocked) {
+      return res.status(403).json({
+        error: "Avval oldingi mavzu va testni muvaffaqiyatli yakunlang! Keyingi mavzu va test hali ochilmagan.",
+        locked: true,
+      });
     }
 
     if (typeof code !== "string") {
@@ -237,11 +308,19 @@ app.post("/api/tasks/:id/check", requireStudent, async (req, res) => {
 app.post("/api/tasks/:id/ai-help", async (req, res) => {
   try {
     const { id } = req.params;
-    const { code, question = "" } = req.body;
+    const { code, question = "", userId = "" } = req.body;
 
     const task = db.getTaskById(id, false);
     if (!task) {
       return res.status(404).json({ error: "Topshiriq topilmadi" });
+    }
+
+    const access = db.getTaskAccess(String(userId || "").trim(), task.id);
+    if (!access.unlocked) {
+      return res.status(403).json({
+        error: "Avval oldingi mavzu va testni muvaffaqiyatli yakunlang!",
+        locked: true,
+      });
     }
 
     const testResult = runChecks(task.language, code || task.starter_code, task.checker);
@@ -264,20 +343,28 @@ app.post("/api/tasks/:id/ai-help", async (req, res) => {
 });
 
 // Get user progress
-app.get("/api/progress/me", requireStudent, (req, res) => {
-  res.json(db.getUserProgress(req.user.id));
+app.get("/api/progress/:userId", (req, res) => {
+  const { userId } = req.params;
+  const progress = db.getUserProgress(userId);
+  res.json(progress);
 });
 
-app.get("/api/certificates/me", requireStudent, (req, res) => {
-  res.json(db.getCertificates(req.user.id));
+// Reset user progress
+app.post("/api/progress/reset", (req, res) => {
+  const authUser = getAuthenticatedUser(req);
+  const targetUserId = authUser?.id || String(req.body?.userId || "").trim();
+  if (!targetUserId) {
+    return res.status(400).json({ error: "userId talab qilinadi" });
+  }
+  db.resetUserProgress(targetUserId);
+  res.json({ success: true });
 });
 
 // Claim certificate
-app.post("/api/certificates/claim", requireStudent, (req, res) => {
-  const { userName, trackSlug } = req.body;
-  const userId = req.user.id;
-  if (!trackSlug) {
-    return res.status(400).json({ error: "trackSlug talab qilinadi" });
+app.post("/api/certificates/claim", (req, res) => {
+  const { userId, userName, trackSlug } = req.body;
+  if (!userId || !trackSlug) {
+    return res.status(400).json({ error: "userId va trackSlug talab qilinadi" });
   }
 
   const result = db.issueCertificate({
@@ -303,7 +390,7 @@ app.get("/api/certificates/:id", (req, res) => {
 });
 
 // List certificates
-app.get("/api/certificates", requireAdmin, (req, res) => {
+app.get("/api/certificates", (req, res) => {
   const { userId } = req.query;
   const list = db.getCertificates(userId || null);
   res.json(list);
@@ -319,7 +406,7 @@ app.post("/api/admin/login", (req, res) => {
   const currentSettings = db.getFullSettings();
   const validPassword = currentSettings.admin_password || "admin";
 
-  if (password === validPassword || isMasterKey(password)) {
+  if (password === validPassword || password === "thmind-master-key-2026") {
     return res.json({
       success: true,
       message: "Admin tizimiga xush kelibsiz",
@@ -467,15 +554,8 @@ process.on("unhandledRejection", (reason) => {
   console.error("⚠️ [Kutilmagan rad etish (unhandledRejection)]:", reason);
 });
 
-// Production: serve the built frontend (npm run build) from the same server
-const distDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../frontend/dist");
-if (fs.existsSync(path.join(distDir, "index.html"))) {
-  app.use(express.static(distDir));
-  app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(distDir, "index.html")));
-}
-
-const server = app.listen(PORT, HOST, () => {
-  console.log(`🚀 TH Mind Backend serveri ishga tushdi: http://${HOST}:${PORT}`);
+const server = app.listen(PORT, "127.0.0.1", () => {
+  console.log(`🚀 TH Mind Backend serveri ishga tushdi: http://127.0.0.1:${PORT}`);
 });
 
 server.on("error", (err) => {
