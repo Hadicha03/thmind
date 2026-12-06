@@ -256,10 +256,13 @@ export default function Workspace({
          </div>`
       : "";
 
+  const isTheoryOnly = leftPaneMode === "theory";
+
   return (
-    <div className="editor-main-area">
+    <div className={`editor-main-area ${isTheoryOnly ? "theory-only" : ""}`}>
       {/* Instructions & Theory Column */}
-      <div className="instructions-pane">
+      <div className={`instructions-pane ${isTheoryOnly ? "theory-full-pane" : ""}`}>
+        <div className={isTheoryOnly ? "theory-full-wrap" : ""} style={isTheoryOnly ? undefined : { display: "flex", flexDirection: "column", gap: "20px", flex: 1 }}>
         {/* Header with Title and Tags */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <h2 className="instructions-title">{task?.title}</h2>
@@ -346,7 +349,7 @@ export default function Workspace({
             }}
           >
             <span>🎯</span>
-            <span>2. Topshiriq (Vazifa)</span>
+            <span>{isQuiz ? "2. Testni ishlash" : "2. Topshiriq (Kod yozish)"}</span>
           </button>
         </div>
 
@@ -380,10 +383,14 @@ export default function Workspace({
               <button
                 className="btn btn-primary glow-red-blue"
                 onClick={handleProceedToTask}
-                style={{ width: "100%", justifyContent: "center", padding: "10px 16px", fontSize: "14px" }}
+                style={{ width: "100%", justifyContent: "center", padding: "12px 18px", fontSize: "14.5px" }}
               >
-                <span>🎯</span>
-                <span>Tushundim, Topshiriqni Bajarishga O'tish ➡️</span>
+                <span>{isQuiz ? "📝" : "💻"}</span>
+                <span>
+                  {isQuiz
+                    ? "Tushundim, Testni Ishlashga O'tish ➡️"
+                    : "Tushundim, Kod Yozishga O'tish ➡️"}
+                </span>
               </button>
             </div>
           </div>
@@ -434,9 +441,11 @@ export default function Workspace({
             </div>
           </div>
         )}
+        </div>
       </div>
 
-      {/* Editor & Output Column */}
+      {/* Editor & Output Column (only shown once student chooses Test / Topshiriq) */}
+      {leftPaneMode === "task" && (
       <div className="editor-output-pane">
         {/* Editor Toolbar */}
         <div className="editor-toolbar">
@@ -749,6 +758,7 @@ export default function Workspace({
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }

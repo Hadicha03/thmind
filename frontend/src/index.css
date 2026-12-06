@@ -568,11 +568,29 @@ body {
   height: 100%;
 }
 
+.editor-main-area.theory-only {
+  grid-template-columns: 1fr;
+}
+
 .instructions-pane {
   background: var(--bg-surface);
   border-right: 1px solid var(--border-color);
   overflow-y: auto;
   padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.instructions-pane.theory-full-pane {
+  border-right: none;
+  padding: 28px 32px 40px;
+}
+
+.theory-full-wrap {
+  max-width: 860px;
+  width: 100%;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -877,7 +895,7 @@ body {
   .editor-main-area {
     grid-template-columns: 1fr;
   }
-  .instructions-pane {
+  .instructions-pane:not(.theory-full-pane) {
     max-height: 250px;
   }
 }
