@@ -1,5 +1,4 @@
 import { db } from "./db.js";
-import { LANG_NAMES, normalizeLang, translateText } from "./translator.js";
 
 /**
  * Intelligent Local AI Tutor reasoning engine in Uzbek
@@ -150,39 +149,38 @@ function generateLocalAiAnalysis({ language, code, task, testResult, studentQues
 /**
  * Call real Google Gemini API if configured
  */
-async function callGeminiApi({ apiKey, model, language, code, task, testResult, studentQuestion, lang = "uz" }) {
+async function callGeminiApi({ apiKey, model, language, code, task, testResult, studentQuestion }) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model || "gemini-1.5-flash"}:generateContent?key=${apiKey}`;
-  const targetLangName = LANG_NAMES[normalizeLang(lang)] || "Uzbek";
 
   const prompt = `
-You are the kind, experienced, and friendly AI tutor of the "TH Mind" learning platform.
-The student completed a task in ${language}.
-IMPORTANT: Write your entire response strictly in **${targetLangName}**!
+Siz "TH Mind" o'quv platformasining mehribon, tajribali va do'stona AI ustozisiz.
+O'quvchi frontend yoki backend dasturlash bo'yicha topshiriq bajardi.
 
-Topic: ${task?.title || "Coding Task"}
-Language / Type: ${language}
-Task instructions:
+Mavzu: ${task?.title || "Dasturlash topshirig'i"}
+Dasturlash tili: ${language}
+Topshiriq yo'riqnomasi:
 ${task?.instructions || ""}
 
-Student code / submission:
+O'quvchi yozgan kod:
 \`\`\`${language}
 ${code}
 \`\`\`
 
-Automated test result:
-Passed all tests: ${testResult?.passed ? "YES (Passed)" : "NO (Failed)"}
-Details:
+Avtomatik test natijasi:
+Barcha testlar o'tdimi: ${testResult?.passed ? "HA (Passed)" : "YO'Q (Failed)"}
+Batafsil testlar:
 ${JSON.stringify(testResult?.tests || [], null, 2)}
 
-Student question (if any): ${studentQuestion || "None, please review my submission and explain any mistakes."}
+O'quvchining savoli (agar bo'lsa): ${studentQuestion || "Yo'q, shunchaki kodimni tekshirib xatolarimni tushuntiring."}
 
-Your job (strictly in ${targetLangName}):
-1. If all tests passed: congratulate the student, highlight what they did well, and give one practical "Pro Tip".
-2. If tests failed:
-   - Explain clearly which line or logic has an error.
-   - Explain why the error happens.
-   - Give step-by-step guidance so the student can fix it themselves without giving away the full ready solution.
-   - Encourage the student warmly.
+Vazifangiz:
+O'quvchiga o'zbek tilida aniq, tushunarli, dalda beruvchi uslubda tahlil berish:
+1. Agar barcha testlar o'tgan bo'lsa: tabriklang, koddagi yaxshi jihatlarni ko'rsating va ilg'or dasturchilar odatidan bitta "Pro-maslahat" bering.
+2. Agar testlar o'tmagan bo'lsa:
+   - Qaysi qatorda yoki qaysi mantiqda xato ketganini o'zbekcha oddiy tilda tushuntiring.
+   - Nega bu xato yuz berganini bildiring (masalan console.log va return farqi, yoki yopilmagan teglar, yoki to'g'ri taqqoslash).
+   - O'quvchiga tayyor yechimni berib qo'ymasdan, qanday qilib o'zi to'g'rilay olishi uchun aniq qadam-baqadam yo'llanma bering.
+   - Rag'batlantiring va dalda bering.
 `;
 
   const response = await fetch(endpoint, {
@@ -214,8 +212,7 @@ Your job (strictly in ${targetLangName}):
 /**
  * Main AI Evaluation function
  */
-export async function analyzeCodeWithAi({ language, code, task, testResult, studentQuestion, lang = "uz" }) {
-  const targetLang = normalizeLang(lang);
+export async function analyzeCodeWithAi({ language, code, task, testResult, studentQuestion }) {
   const settings = db.getFullSettings();
   const apiKey = settings?.gemini_api_key?.trim();
   const model = settings?.gemini_model || "gemini-1.5-flash";
@@ -231,7 +228,6 @@ export async function analyzeCodeWithAi({ language, code, task, testResult, stud
         task,
         testResult,
         studentQuestion,
-        lang: targetLang,
       });
       return {
         source: "gemini",
@@ -248,15 +244,10 @@ export async function analyzeCodeWithAi({ language, code, task, testResult, stud
         testResult,
         studentQuestion,
       });
-      const localizedFallback = await translateText(fallback, targetLang);
-      const localizedWarn = await translateText(
-        `Gemini API vaqtincha javob bermadi (${err.message}), tahlil TH Mind lokal AI ustozi tomonidan bajarildi.`,
-        targetLang
-      );
       return {
         source: "local_fallback",
-        analysis: localizedFallback,
-        warning: localizedWarn,
+        analysis: fallback,
+        warning: `Gemini API vaqtincha javob bermadi (${err.message}), tahlil TH Mind lokal AI ustozi tomonidan bajarildi.`,
       };
     }
   }
@@ -270,10 +261,8 @@ export async function analyzeCodeWithAi({ language, code, task, testResult, stud
     studentQuestion,
   });
 
-  const localizedAnalysis = await translateText(localAnalysis, targetLang);
-
   return {
     source: "local_tutor",
-    analysis: localizedAnalysis,
+    analysis: localAnalysis,
   };
 }
