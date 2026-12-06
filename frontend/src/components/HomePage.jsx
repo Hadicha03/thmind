@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { getTrackTheme } from "../trackTheme.js";
+import LanguageSelector from "./LanguageSelector.jsx";
 
 const FEATURES = [
   { icon: "📖", title: "O'zbek tilida darsliklar", text: "Har bir mavzu sodda tilda, misollar va kod namunalari bilan tushuntiriladi." },
@@ -25,6 +26,8 @@ export default function HomePage({
   userPoints,
   progressByTrack = {},
   currentTrackSlug,
+  language,
+  onLanguageChange,
   onStartLearning,
   onOpenAuth,
   onOpenVerify,
@@ -34,11 +37,11 @@ export default function HomePage({
   const [tracks, setTracks] = useState([]);
 
   useEffect(() => {
-    fetch("/api/tracks")
+    fetch(`/api/tracks?lang=${encodeURIComponent(language)}`)
       .then((r) => (r.ok ? r.json() : []))
       .then((data) => setTracks(Array.isArray(data) ? data : []))
       .catch(() => setTracks([]));
-  }, []);
+  }, [language]);
 
   const totalLessons = tracks.reduce((sum, t) => sum + (t.tasks_count || 0), 0);
   const scrollTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
@@ -70,6 +73,7 @@ export default function HomePage({
         </nav>
 
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <LanguageSelector language={language} onChange={onLanguageChange} />
           <button
             className="btn btn-ghost"
             onClick={onOpenVerify}

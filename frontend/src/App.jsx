@@ -9,6 +9,7 @@ import UserProfileModal from "./components/UserProfileModal.jsx";
 import AdminModal from "./components/AdminModal.jsx";
 import AuthModal from "./components/AuthModal.jsx";
 import HomePage from "./components/HomePage.jsx";
+import { SUPPORTED_LANGUAGES } from "./languages.js";
 
 export default function App() {
   // Theme (Dark / Light)
@@ -27,6 +28,22 @@ export default function App() {
 
   const toggleTheme = () => {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  };
+
+  const [language, setLanguage] = useState(() => {
+    const savedLanguage = localStorage.getItem("thmind_language") || "uz";
+    return SUPPORTED_LANGUAGES.some(({ code }) => code === savedLanguage) ? savedLanguage : "uz";
+  });
+
+  useEffect(() => {
+    localStorage.setItem("thmind_language", language);
+  }, [language]);
+
+  const handleLanguageChange = (nextLanguage) => {
+    if (nextLanguage !== language) {
+      setLanguage(nextLanguage);
+      setLastResult(null);
+    }
   };
 
   // Student Auth & Profile (remembers student permanently via JWT token + localStorage)
@@ -267,7 +284,7 @@ export default function App() {
     }
     setFetchError("");
     try {
-      const res = await fetch(`/api/tracks/${slug}?userId=${encodeURIComponent(userId)}`);
+      const res = await fetch(`/api/tracks/${slug}?userId=${encodeURIComponent(userId)}&lang=${encodeURIComponent(language)}`);
       if (!res.ok) throw new Error(`Yo'nalishni yuklab bo'lmadi (Status: ${res.status})`);
       const data = await res.json();
       setTrackData(data);
@@ -329,7 +346,7 @@ export default function App() {
   // Fetch user certificates
   const fetchCertificates = async () => {
     try {
-      const res = await fetch(`/api/certificates?userId=${userId}`);
+      const res = await fetch(`/api/certificates?userId=${encodeURIComponent(userId)}&lang=${encodeURIComponent(language)}`);
       if (res.ok) {
         const list = await res.json();
         setCertificates(list);
@@ -343,12 +360,12 @@ export default function App() {
     if (!authReady) return;
     fetchProgress();
     fetchCertificates();
-  }, [userId, authReady]);
+  }, [userId, authReady, language]);
 
   useEffect(() => {
     if (!authReady) return;
     fetchTrack(currentTrackSlug);
-  }, [currentTrackSlug, userId, authReady]);
+  }, [currentTrackSlug, userId, authReady, language]);
 
   // Code Check handler
   const handleCheckCode = async (code) => {
@@ -364,6 +381,7 @@ export default function App() {
           code,
           userId,
           userName,
+          lang: language,
         }),
       });
 
@@ -414,6 +432,7 @@ export default function App() {
         code,
         userId,
         question,
+        lang: language,
       }),
     });
     if (!res.ok) {
@@ -432,6 +451,7 @@ export default function App() {
         userId,
         userName: customName,
         trackSlug,
+        lang: language,
       }),
     });
     const data = await res.json();
@@ -526,6 +546,8 @@ export default function App() {
           userPoints={totalUserPoints}
           progressByTrack={progressByTrack}
           currentTrackSlug={currentTrackSlug}
+          language={language}
+          onLanguageChange={handleLanguageChange}
           onStartLearning={handleStartLearning}
           onOpenAuth={(mode) => {
             setPendingTrackSlug(null);
@@ -540,6 +562,8 @@ export default function App() {
           {/* 1. Header (Red & Blue Theme, Track switcher, Actions) */}
           <Header
             currentTrack={currentTrackSlug}
+            language={language}
+            onLanguageChange={handleLanguageChange}
             onGoHome={() => {
               clearAutoAdvance();
               setActiveView("home");
@@ -716,7 +740,10 @@ export default function App() {
 
       {/* Certificate Verification Modal */}
       {showVerifyModal && (
-        <CertificateVerifyModal onClose={() => setShowVerifyModal(false)} />
+        <CertificateVerifyModal
+          language={language}
+          onClose={() => setShowVerifyModal(false)}
+        />
       )}
 
       {/* Student Profile Modal */}

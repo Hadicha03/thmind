@@ -1,7 +1,10 @@
 import React from "react";
+import LanguageSelector from "./LanguageSelector.jsx";
 
 export default function Header({
   currentTrack,
+  language,
+  onLanguageChange,
   onSelectTrack,
   onGoHome,
   theme,
@@ -60,6 +63,7 @@ export default function Header({
 
       {/* Actions */}
       <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+        <LanguageSelector language={language} onChange={onLanguageChange} />
         {onGoHome && (
           <button
             className="btn btn-ghost"
