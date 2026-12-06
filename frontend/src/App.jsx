@@ -10,6 +10,7 @@ import AdminModal from "./components/AdminModal.jsx";
 import AuthModal from "./components/AuthModal.jsx";
 import HomePage from "./components/HomePage.jsx";
 import { SUPPORTED_LANGUAGES } from "./languages.js";
+import { translateAiResult, translateCheckResult, translateTrackData } from "./translate.js";
 
 export default function App() {
   // Theme (Dark / Light)
@@ -284,9 +285,9 @@ export default function App() {
     }
     setFetchError("");
     try {
-      const res = await fetch(`/api/tracks/${slug}?userId=${encodeURIComponent(userId)}&lang=${encodeURIComponent(language)}`);
+      const res = await fetch(`/api/tracks/${slug}?userId=${encodeURIComponent(userId)}&lang=uz`);
       if (!res.ok) throw new Error(`Yo'nalishni yuklab bo'lmadi (Status: ${res.status})`);
-      const data = await res.json();
+      const data = await translateTrackData(await res.json(), language);
       setTrackData(data);
 
       const allTasks = [];
@@ -381,14 +382,14 @@ export default function App() {
           code,
           userId,
           userName,
-          lang: language,
+          lang: "uz",
         }),
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Tekshirishda xatolik");
 
-      setLastResult(data);
+      setLastResult(await translateCheckResult(data, language));
 
       if (data.passed) {
         setPassedTaskIds((prev) => [...new Set([...prev, checkedTaskId])]);
@@ -432,14 +433,14 @@ export default function App() {
         code,
         userId,
         question,
-        lang: language,
+        lang: "uz",
       }),
     });
     if (!res.ok) {
       const errJson = await res.json();
       throw new Error(errJson.error || "AI javob bera olmadi");
     }
-    return await res.json();
+    return translateAiResult(await res.json(), language);
   };
 
   // Claim certificate handler
