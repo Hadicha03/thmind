@@ -55,10 +55,6 @@
    - **Sertifikatlar:** Barcha berilgan sertifikatlar ro'yxati.
    - **AI va Tizim Sozlamalari:** Gemini API kalitini kiritish, modelni tanlash, tizim promptini o'zgartirish, admin parolini yangilash yoki bazani tiklash.
 
-8. **Ko'p tilli darslar:**
-   - Til tanlagich dars mazmuni va AI javoblarini 9 tilda ko'rsatadi.
-   - Tarjima uchun API kaliti shart emas; bepul tarjima xizmatlarining kunlik limitlari qo'llanadi.
-
 ---
 
 ## 💻 Loyihani Ishga Tushirish
