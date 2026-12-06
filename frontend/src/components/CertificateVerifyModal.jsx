@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 
-export default function CertificateVerifyModal({ language = "uz", onClose }) {
+export default function CertificateVerifyModal({ onClose }) {
   const [certId, setCertId] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
@@ -14,7 +14,7 @@ export default function CertificateVerifyModal({ language = "uz", onClose }) {
     setResult(null);
 
     try {
-      const res = await fetch(`/api/certificates/${encodeURIComponent(certId.trim())}?lang=${encodeURIComponent(language)}`);
+      const res = await fetch(`/api/certificates/${encodeURIComponent(certId.trim())}`);
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Sertifikat topilmadi");
