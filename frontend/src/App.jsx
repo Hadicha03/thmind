@@ -391,7 +391,6 @@ export default function App() {
             setLastResult(null);
           };
           setAutoAdvanceInfo({ nextTaskTitle: nextTask.title, goNext });
-          autoAdvanceTimerRef.current = setTimeout(goNext, 1800);
         } else if (data.course_completed) {
           setTimeout(() => {
             setShowCertModal(true);
@@ -493,6 +492,28 @@ export default function App() {
     (acc, cur) => acc + (cur.earned_points || 0),
     0
   );
+
+  const flatTrackTasks = [];
+  trackData?.modules?.forEach((m) => {
+    (m.tasks || []).forEach((t) => flatTrackTasks.push(t));
+  });
+  const currentTaskIdx = currentTask ? flatTrackTasks.findIndex((t) => t.id === currentTask.id) : -1;
+  const nextUnlockedTask =
+    currentTaskIdx >= 0 && currentTaskIdx + 1 < flatTrackTasks.length
+      ? flatTrackTasks[currentTaskIdx + 1]
+      : null;
+  const canGoNext =
+    Boolean(currentTask) &&
+    passedTaskIds.includes(currentTask.id) &&
+    Boolean(nextUnlockedTask && !nextUnlockedTask.locked);
+
+  const handleGoToNextTask = canGoNext
+    ? () => {
+        clearAutoAdvance();
+        setCurrentTask(nextUnlockedTask);
+        setLastResult(null);
+      }
+    : autoAdvanceInfo?.goNext || null;
 
   return (
     <>
@@ -635,8 +656,12 @@ export default function App() {
                 isChecking={isChecking}
                 lastResult={lastResult}
                 onAskAiHelp={handleAskAiHelp}
-                autoAdvanceInfo={autoAdvanceInfo}
-                onGoToNextTask={autoAdvanceInfo?.goNext}
+                autoAdvanceInfo={
+                  handleGoToNextTask && nextUnlockedTask
+                    ? { nextTaskTitle: nextUnlockedTask.title, goNext: handleGoToNextTask }
+                    : autoAdvanceInfo
+                }
+                onGoToNextTask={handleGoToNextTask}
                 onOpenTopics={() => setShowTopicsDrawer(true)}
                 totalTasksCount={trackData?.total_tasks || 0}
               />

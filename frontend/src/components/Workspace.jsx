@@ -336,6 +336,17 @@ export default function Workspace({
             <span>🎯</span>
             <span>{isQuiz ? "Testni ishlash" : "Kod yozish"}</span>
           </button>
+          {isPassed && onGoToNextTask && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={onGoToNextTask}
+              title={autoAdvanceInfo?.nextTaskTitle ? `Keyingi mavzu: ${autoAdvanceInfo.nextTaskTitle}` : "Keyingi mavzuga o'tish"}
+              style={{ fontSize: "12px", padding: "5px 12px" }}
+            >
+              Keyingisi ➡️
+            </button>
+          )}
         </div>
       </div>
 
@@ -534,7 +545,7 @@ export default function Workspace({
               </button>
             </div>
 
-            {autoAdvanceInfo && (
+            {lastResult?.passed && autoAdvanceInfo && (
               <div
                 style={{
                   background: "var(--badge-green-bg)",
@@ -550,16 +561,16 @@ export default function Workspace({
                 }}
               >
                 <span>
-                  🎉 Ajoyib natija! Keyingi mavzuga avtomatik o'tilmoqda:{" "}
-                  <strong>{autoAdvanceInfo.nextTaskTitle}</strong>...
+                  🎉 Ajoyib natija! Keyingi mavzu ochildi:{" "}
+                  <strong>{autoAdvanceInfo.nextTaskTitle}</strong>
                 </span>
                 {onGoToNextTask && (
                   <button
-                    className="btn btn-primary"
+                    className="btn btn-primary glow-red-blue"
                     onClick={onGoToNextTask}
-                    style={{ padding: "5px 12px", fontSize: "12px" }}
+                    style={{ padding: "6px 14px", fontSize: "12.5px", whiteSpace: "nowrap" }}
                   >
-                    Hozir o'tish ➡️
+                    Keyingisi ➡️
                   </button>
                 )}
               </div>
@@ -760,6 +771,11 @@ export default function Workspace({
               <button className="btn btn-secondary" onClick={() => setShowResultsModal(false)}>
                 Yopish
               </button>
+              {lastResult?.passed && onGoToNextTask && (
+                <button className="btn btn-primary glow-red-blue" onClick={onGoToNextTask}>
+                  Keyingisi ➡️
+                </button>
+              )}
             </div>
           </div>
         </div>
