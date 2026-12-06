@@ -568,7 +568,8 @@ body {
   height: 100%;
 }
 
-.editor-main-area.theory-only {
+.editor-main-area.theory-only,
+.editor-main-area.single-pane {
   grid-template-columns: 1fr;
 }
 
