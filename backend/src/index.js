@@ -7,6 +7,14 @@ import { fileURLToPath } from "node:url";
 import { db } from "./db.js";
 import { runChecks, validateSpec } from "./checker.js";
 import { analyzeCodeWithAi } from "./ai.js";
+import {
+  normalizeLang,
+  translateCertificate,
+  translateModuleMeta,
+  translateTask,
+  translateText,
+  translateTrackMeta,
+} from "./translator.js";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -165,68 +173,88 @@ app.put("/api/auth/profile", (req, res) => {
 });
 
 // List tracks
-app.get("/api/tracks", (req, res) => {
+app.get("/api/tracks", async (req, res) => {
+  const lang = normalizeLang(req.query.lang);
   const tracks = db.getTracks();
   const allTasks = db.getAllTasks(false);
 
-  const enriched = tracks.map((t) => {
-    const trackTasks = allTasks.filter((task) => task.track_slug === t.slug);
-    const totalPoints = trackTasks.reduce((acc, cur) => acc + (cur.points || 10), 0);
-    return {
-      ...t,
-      tasks_count: trackTasks.length,
-      total_points: totalPoints,
-    };
-  });
+  const enriched = await Promise.all(
+    tracks.map(async (t) => {
+      const trackTasks = allTasks.filter((task) => task.track_slug === t.slug);
+      const totalPoints = trackTasks.reduce((acc, cur) => acc + (cur.points || 10), 0);
+      const localized = await translateTrackMeta(t, lang);
+      return {
+        ...localized,
+        tasks_count: trackTasks.length,
+        total_points: totalPoints,
+      };
+    })
+  );
 
   res.json(enriched);
 });
 
 // Get track detail with modules and tasks
-app.get("/api/tracks/:slug", (req, res) => {
+app.get("/api/tracks/:slug", async (req, res) => {
   const { slug } = req.params;
   const userId = String(req.query.userId || "").trim();
+  const lang = normalizeLang(req.query.lang);
   const track = db.getTrackBySlug(slug);
   if (!track) {
-    return res.status(404).json({ error: "Bunday yo'nalish topilmadi" });
+    return res.status(404).json({ error: await translateText("Bunday yo'nalish topilmadi", lang) });
   }
 
   const modules = db.getModulesByTrackSlug(slug);
   const tasks = db.getTasksByTrackSlug(slug, false);
   const accessMap = db.getTaskAccessForTrack(userId, slug);
+  const localizedTrack = await translateTrackMeta(track, lang);
 
-  const modulesWithTasks = modules.map((m) => {
-    return {
-      ...m,
-      tasks: tasks
-        .filter((t) => t.module_id === m.id)
-        .map((t) => {
-          const access = accessMap.get(t.id) || { unlocked: false, isPassed: false };
-          if (!access.unlocked) {
-            return {
-              id: t.id,
-              module_id: t.module_id,
-              track_id: t.track_id,
-              track_slug: t.track_slug,
-              title: t.title,
-              language: t.language,
-              points: t.points,
-              sort_order: t.sort_order,
-              locked: true,
-              is_passed: access.isPassed,
-            };
-          }
-          return {
-            ...t,
-            locked: false,
-            is_passed: access.isPassed,
-          };
-        }),
-    };
-  });
+  const modulesWithTasks = await Promise.all(
+    modules.map(async (m) => {
+      const localizedMod = await translateModuleMeta(m, lang);
+      const modTasks = await Promise.all(
+        tasks
+          .filter((t) => t.module_id === m.id)
+          .map(async (t) => {
+            const access = accessMap.get(t.id) || { unlocked: false, isPassed: false };
+            if (!access.unlocked) {
+              const lockedTask = {
+                id: t.id,
+                module_id: t.module_id,
+                track_id: t.track_id,
+                track_slug: t.track_slug,
+                title: t.title,
+                language: t.language,
+                points: t.points,
+                sort_order: t.sort_order,
+                locked: true,
+                is_passed: access.isPassed,
+              };
+              return translateTask(lockedTask, lang, { titleOnly: true });
+            }
+            return translateTask(
+              {
+                ...t,
+                locked: false,
+                is_passed: access.isPassed,
+              },
+              lang
+            );
+          })
+      );
+      return {
+        ...localizedMod,
+        tasks: modTasks,
+      };
+    })
+  );
+
+  if (lang !== "uz") {
+    db.save();
+  }
 
   res.json({
-    track,
+    track: localizedTrack,
     modules: modulesWithTasks,
     total_tasks: tasks.length,
     total_points: tasks.reduce((sum, t) => sum + (t.points || 10), 0),
@@ -234,55 +262,81 @@ app.get("/api/tracks/:slug", (req, res) => {
 });
 
 // Get single task
-app.get("/api/tasks/:id", (req, res) => {
+app.get("/api/tasks/:id", async (req, res) => {
+  const lang = normalizeLang(req.query.lang);
   const task = db.getTaskById(req.params.id, false);
   if (!task) {
-    return res.status(404).json({ error: "Topshiriq topilmadi" });
+    return res.status(404).json({ error: await translateText("Topshiriq topilmadi", lang) });
   }
   const userId = String(req.query.userId || "").trim();
   const access = db.getTaskAccess(userId, task.id);
   if (!access.unlocked) {
     return res.status(403).json({
-      error: "Avval oldingi mavzu va testni muvaffaqiyatli yakunlang!",
+      error: await translateText("Avval oldingi mavzu va testni muvaffaqiyatli yakunlang!", lang),
       locked: true,
     });
   }
-  res.json({ ...task, locked: false, is_passed: access.isPassed });
+  const localizedTask = await translateTask({ ...task, locked: false, is_passed: access.isPassed }, lang);
+  res.json(localizedTask);
 });
 
 // Submit code for checking and AI review
 app.post("/api/tasks/:id/check", async (req, res) => {
   try {
     const { id } = req.params;
-    const { code, userId = "student-1", userName = "O'quvchi" } = req.body;
+    const { code, userId = "student-1", userName = "O'quvchi", lang: rawLang = "uz" } = req.body;
+    const lang = normalizeLang(rawLang);
 
     const task = db.getTaskById(id, true);
     if (!task) {
-      return res.status(404).json({ error: "Topshiriq topilmadi" });
+      return res.status(404).json({ error: await translateText("Topshiriq topilmadi", lang) });
     }
 
     const access = db.getTaskAccess(String(userId || "").trim(), task.id);
     if (!access.unlocked) {
       return res.status(403).json({
-        error: "Avval oldingi mavzu va testni muvaffaqiyatli yakunlang! Keyingi mavzu va test hali ochilmagan.",
+        error: await translateText(
+          "Avval oldingi mavzu va testni muvaffaqiyatli yakunlang! Keyingi mavzu va test hali ochilmagan.",
+          lang
+        ),
         locked: true,
       });
     }
 
     if (typeof code !== "string") {
-      return res.status(400).json({ error: "Kod matni talab qilinadi" });
+      return res.status(400).json({ error: await translateText("Kod matni talab qilinadi", lang) });
     }
 
     // 1. Run automated unit tests
     const testResult = runChecks(task.language, code, task.checker);
 
-    // 2. Run AI Tutor analysis
+    // 2. Run AI Tutor analysis in selected language
+    const localizedTask = lang === "uz" ? task : await translateTask(task, lang);
     const aiResult = await analyzeCodeWithAi({
       language: task.language,
       code,
-      task,
+      task: localizedTask,
       testResult,
+      lang,
     });
+
+    const [localizedTests, localizedExplanation] =
+      lang === "uz"
+        ? [testResult.tests, testResult.explanation]
+        : await Promise.all([
+            Promise.all(
+              (testResult.tests || []).map(async (t) => ({
+                ...t,
+                name: await translateText(t.name, lang),
+                message: await translateText(t.message, lang),
+              }))
+            ),
+            translateText(testResult.explanation, lang),
+          ]);
+
+    if (lang !== "uz") {
+      db.save();
+    }
 
     // 3. Save submission
     const submission = db.addSubmission({
@@ -292,7 +346,7 @@ app.post("/api/tasks/:id/check", async (req, res) => {
       track_slug: task.track_slug,
       code,
       passed: testResult.passed,
-      test_results: testResult.tests,
+      test_results: localizedTests,
       ai_feedback: aiResult.analysis,
     });
 
@@ -303,8 +357,8 @@ app.post("/api/tasks/:id/check", async (req, res) => {
 
     res.json({
       passed: testResult.passed,
-      test_results: testResult.tests,
-      explanation: testResult.explanation,
+      test_results: localizedTests,
+      explanation: localizedExplanation,
       ai_analysis: aiResult.analysis,
       ai_source: aiResult.source,
       ai_warning: aiResult.warning || null,
@@ -324,28 +378,31 @@ app.post("/api/tasks/:id/check", async (req, res) => {
 app.post("/api/tasks/:id/ai-help", async (req, res) => {
   try {
     const { id } = req.params;
-    const { code, question = "", userId = "" } = req.body;
+    const { code, question = "", userId = "", lang: rawLang = "uz" } = req.body;
+    const lang = normalizeLang(rawLang);
 
     const task = db.getTaskById(id, false);
     if (!task) {
-      return res.status(404).json({ error: "Topshiriq topilmadi" });
+      return res.status(404).json({ error: await translateText("Topshiriq topilmadi", lang) });
     }
 
     const access = db.getTaskAccess(String(userId || "").trim(), task.id);
     if (!access.unlocked) {
       return res.status(403).json({
-        error: "Avval oldingi mavzu va testni muvaffaqiyatli yakunlang!",
+        error: await translateText("Avval oldingi mavzu va testni muvaffaqiyatli yakunlang!", lang),
         locked: true,
       });
     }
 
     const testResult = runChecks(task.language, code || task.starter_code, task.checker);
+    const localizedTask = lang === "uz" ? task : await translateTask(task, lang);
     const aiResult = await analyzeCodeWithAi({
       language: task.language,
       code: code || task.starter_code,
-      task,
+      task: localizedTask,
       testResult,
       studentQuestion: question,
+      lang,
     });
 
     res.json({
@@ -377,10 +434,11 @@ app.post("/api/progress/reset", (req, res) => {
 });
 
 // Claim certificate
-app.post("/api/certificates/claim", (req, res) => {
-  const { userId, userName, trackSlug } = req.body;
+app.post("/api/certificates/claim", async (req, res) => {
+  const { userId, userName, trackSlug, lang: rawLang = "uz" } = req.body;
+  const lang = normalizeLang(rawLang);
   if (!userId || !trackSlug) {
-    return res.status(400).json({ error: "userId va trackSlug talab qilinadi" });
+    return res.status(400).json({ error: await translateText("userId va trackSlug talab qilinadi", lang) });
   }
 
   const result = db.issueCertificate({
@@ -390,26 +448,32 @@ app.post("/api/certificates/claim", (req, res) => {
   });
 
   if (result.error) {
-    return res.status(400).json({ error: result.error });
+    return res.status(400).json({ error: await translateText(result.error, lang) });
   }
 
-  res.json(result);
+  res.json({
+    ...result,
+    certificate: await translateCertificate(result.certificate, lang),
+  });
 });
 
 // Verify certificate by ID
-app.get("/api/certificates/:id", (req, res) => {
+app.get("/api/certificates/:id", async (req, res) => {
+  const lang = normalizeLang(req.query.lang);
   const cert = db.getCertificateById(req.params.id);
   if (!cert) {
-    return res.status(404).json({ error: "Sertifikat topilmadi yoki haqiqiy emas." });
+    return res.status(404).json({ error: await translateText("Sertifikat topilmadi yoki haqiqiy emas.", lang) });
   }
-  res.json(cert);
+  res.json(await translateCertificate(cert, lang));
 });
 
 // List certificates
-app.get("/api/certificates", (req, res) => {
+app.get("/api/certificates", async (req, res) => {
   const { userId } = req.query;
+  const lang = normalizeLang(req.query.lang);
   const list = db.getCertificates(userId || null);
-  res.json(list);
+  const localizedList = await Promise.all(list.map((c) => translateCertificate(c, lang)));
+  res.json(localizedList);
 });
 
 // ==========================================
