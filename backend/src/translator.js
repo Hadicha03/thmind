@@ -217,9 +217,105 @@ async function fetchGoogleTranslate(text, targetLang) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const translated = Array.isArray(data?.[0]) ? data[0].map((seg) => seg?.[0] || "").join("") : "";
-    return translated || text;
+    if (!translated || translated.trim() === text.trim()) {
+      throw new Error("Google Translate returned no translation");
+    }
+    return translated;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+function splitForMyMemory(text) {
+  const maxBytes = 450;
+  const chunks = [];
+  let chunk = "";
+  const flush = () => {
+    if (chunk) chunks.push(chunk);
+    chunk = "";
+  };
+
+  for (const token of String(text).match(/\s+|\S+/gu) || []) {
+    if (Buffer.byteLength(chunk + token, "utf8") <= maxBytes) {
+      chunk += token;
+      continue;
+    }
+    flush();
+    if (Buffer.byteLength(token, "utf8") <= maxBytes) {
+      chunk = token;
+      continue;
+    }
+    for (const char of Array.from(token)) {
+      if (Buffer.byteLength(chunk + char, "utf8") > maxBytes) flush();
+      chunk += char;
+    }
+  }
+  flush();
+  return chunks;
+}
+
+function decodeHtmlEntities(text) {
+  return String(text)
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, "\"")
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#x([0-9a-f]+);/gi, (match, hex) => {
+      const codePoint = Number.parseInt(hex, 16);
+      return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : match;
+    })
+    .replace(/&#(\d+);/g, (match, decimal) => {
+      const codePoint = Number(decimal);
+      return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : match;
+    });
+}
+
+async function fetchMyMemoryTranslate(text, targetLang) {
+  if (!text.trim()) return text;
+  if (Buffer.byteLength(text, "utf8") > 500) {
+    throw new Error("MyMemory request exceeds its 500-byte limit");
+  }
+
+  const target = targetLang === "zh" ? "zh-CN" : targetLang;
+  const url = new URL("https://api.mymemory.translated.net/get");
+  url.searchParams.set("q", text);
+  url.searchParams.set("langpair", `uz|${target}`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const translated = decodeHtmlEntities(data?.responseData?.translatedText || "");
+    if (Number(data?.responseStatus) !== 200 || !translated || translated.trim() === text.trim()) {
+      throw new Error(`MyMemory response status ${data?.responseStatus ?? "unknown"}`);
+    }
+    const leading = text.match(/^\s*/u)?.[0] || "";
+    const trailing = text.match(/\s*$/u)?.[0] || "";
+    return `${leading}${translated.trim()}${trailing}`;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function translateChunk(text, targetLang) {
+  try {
+    return { text: await fetchGoogleTranslate(text, targetLang), translated: true };
+  } catch (googleError) {
+    try {
+      const chunks = splitForMyMemory(text);
+      const translated = [];
+      for (const chunk of chunks) {
+        translated.push(await fetchMyMemoryTranslate(chunk, targetLang));
+      }
+      return { text: translated.join(""), translated: true };
+    } catch (fallbackError) {
+      console.warn(
+        `Tarjima amalga oshmadi (${targetLang}); Google: ${googleError.message}; MyMemory: ${fallbackError.message}`
+      );
+      return { text, translated: false };
+    }
   }
 }
 
@@ -230,7 +326,7 @@ export async function translateText(text, targetLang) {
 
   const key = hashText(raw);
   const cached = getCached(lang, key);
-  if (cached) return cached;
+  if (cached && cached !== raw) return cached;
 
   const inflightKey = `${lang}:${key}`;
   if (inFlight.has(inflightKey)) {
@@ -258,14 +354,15 @@ export async function translateText(text, targetLang) {
         if (buf) chunks.push(buf);
       }
 
-      const translatedChunks = await Promise.all(
-        chunks.map((chunk) => fetchGoogleTranslate(chunk, lang))
-      );
-      const joined = translatedChunks.join("\n");
+      const translatedChunks = await Promise.all(chunks.map((chunk) => translateChunk(chunk, lang)));
+      const joined = translatedChunks.map((chunk) => chunk.text).join("\n");
       const finalText = restoreCode(joined, placeholders);
-      setCached(lang, key, finalText);
+      if (finalText !== raw && translatedChunks.every((chunk) => chunk.translated)) {
+        setCached(lang, key, finalText);
+      }
       return finalText;
-    } catch {
+    } catch (error) {
+      console.warn(`Tarjima matni qayta ishlanmadi (${lang}): ${error.message}`);
       return raw;
     } finally {
       inFlight.delete(inflightKey);
