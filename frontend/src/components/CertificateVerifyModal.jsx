@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { translateCertificate, translateText } from "../translate.js";
 
 export default function CertificateVerifyModal({ language = "uz", onClose }) {
   const [certId, setCertId] = useState("");
@@ -15,12 +14,12 @@ export default function CertificateVerifyModal({ language = "uz", onClose }) {
     setResult(null);
 
     try {
-      const res = await fetch(`/api/certificates/${encodeURIComponent(certId.trim())}?lang=uz`);
+      const res = await fetch(`/api/certificates/${encodeURIComponent(certId.trim())}?lang=${encodeURIComponent(language)}`);
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(await translateText(data.error || "Sertifikat topilmadi", language));
+        throw new Error(data.error || "Sertifikat topilmadi");
       }
-      setResult(await translateCertificate(data, language));
+      setResult(data);
     } catch (err) {
       setError(err.message);
     } finally {

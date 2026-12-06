@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { getTrackTheme } from "../trackTheme.js";
 import LanguageSelector from "./LanguageSelector.jsx";
-import { translateTrackList } from "../translate.js";
 
 const FEATURES = [
   { icon: "📖", title: "O'zbek tilida darsliklar", text: "Har bir mavzu sodda tilda, misollar va kod namunalari bilan tushuntiriladi." },
@@ -38,10 +37,9 @@ export default function HomePage({
   const [tracks, setTracks] = useState([]);
 
   useEffect(() => {
-    fetch("/api/tracks?lang=uz")
+    fetch(`/api/tracks?lang=${encodeURIComponent(language)}`)
       .then((r) => (r.ok ? r.json() : []))
-      .then((data) => translateTrackList(Array.isArray(data) ? data : [], language))
-      .then(setTracks)
+      .then((data) => setTracks(Array.isArray(data) ? data : []))
       .catch(() => setTracks([]));
   }, [language]);
 
