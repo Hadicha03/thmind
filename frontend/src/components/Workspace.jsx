@@ -262,121 +262,70 @@ export default function Workspace({
 
   return (
     <div className="editor-main-area single-pane">
+      {/* Persistent Top Bar: Darslik <-> Test/Code Switcher */}
+      <div className="workspace-top-switcher">
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+          <h2 className="instructions-title" style={{ fontSize: "15px", margin: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {task?.title}
+          </h2>
+          <span
+            style={{
+              fontSize: "10.5px",
+              fontWeight: "700",
+              textTransform: "uppercase",
+              padding: "2px 7px",
+              borderRadius: "6px",
+              background: "var(--badge-blue-bg)",
+              color: "var(--blue-500)",
+              flexShrink: 0,
+            }}
+          >
+            {isQuiz ? "test" : task?.language}
+          </span>
+          <span
+            style={{
+              fontSize: "10.5px",
+              fontWeight: "700",
+              padding: "2px 7px",
+              borderRadius: "6px",
+              background: "var(--badge-green-bg)",
+              color: "var(--badge-green)",
+              flexShrink: 0,
+            }}
+          >
+            +{task?.points} ball
+          </span>
+          {isPassed && (
+            <span style={{ fontSize: "12px", fontWeight: "700", color: "var(--badge-green)", flexShrink: 0 }}>
+              ✅ Topshirilgan
+            </span>
+          )}
+        </div>
+
+        <div className="workspace-mode-pills">
+          <button
+            type="button"
+            className={`workspace-mode-pill ${isTheoryOnly ? "active-theory" : ""}`}
+            onClick={() => setLeftPaneMode("theory")}
+          >
+            <span>📖</span>
+            <span>Darslik (Tushuntirish)</span>
+          </button>
+          <button
+            type="button"
+            className={`workspace-mode-pill ${!isTheoryOnly ? "active-task" : ""}`}
+            onClick={handleProceedToTask}
+          >
+            <span>🎯</span>
+            <span>{isQuiz ? "Testni ishlash" : "Kod yozish"}</span>
+          </button>
+        </div>
+      </div>
+
       {/* MODE 1: ONLY FULL-WIDTH LESSON / DARSLIK */}
       {isTheoryOnly && (
       <div className="instructions-pane theory-full-pane">
         <div className="theory-full-wrap">
-        {/* Header with Title and Tags */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <h2 className="instructions-title">{task?.title}</h2>
-          <div style={{ display: "flex", gap: "6px" }}>
-            <span
-              style={{
-                fontSize: "11px",
-                fontWeight: "700",
-                textTransform: "uppercase",
-                padding: "2px 8px",
-                borderRadius: "6px",
-                background: "var(--badge-blue-bg)",
-                color: "var(--blue-500)",
-              }}
-            >
-              {isQuiz ? "test" : task?.language}
-            </span>
-            <span
-              style={{
-                fontSize: "11px",
-                fontWeight: "700",
-                padding: "2px 8px",
-                borderRadius: "6px",
-                background: "var(--badge-green-bg)",
-                color: "var(--badge-green)",
-              }}
-            >
-              +{task?.points} ball
-            </span>
-          </div>
-        </div>
-
-        {/* STEP TABS: 1. Darslik (Tushuntirish) vs 2. Topshiriq / Test */}
-        <div
-          style={{
-            display: "flex",
-            background: "var(--bg-card-secondary)",
-            padding: "3px",
-            borderRadius: "8px",
-            border: "1px solid var(--border-color)",
-            gap: "4px",
-          }}
-        >
-          <button
-            onClick={() => setLeftPaneMode("theory")}
-            style={{
-              flex: 1,
-              padding: "7px 12px",
-              borderRadius: "6px",
-              border: "none",
-              background: "var(--blue-600)",
-              color: "#ffffff",
-              fontWeight: "700",
-              fontSize: "12.5px",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "6px",
-              transition: "all 0.15s ease",
-            }}
-          >
-            <span>📖</span>
-            <span>1. Darslik (Tushuntirish)</span>
-          </button>
-
-          <button
-            onClick={handleProceedToTask}
-            style={{
-              flex: 1,
-              padding: "7px 12px",
-              borderRadius: "6px",
-              border: "none",
-              background: "transparent",
-              color: "var(--text-secondary)",
-              fontWeight: "700",
-              fontSize: "12.5px",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "6px",
-              transition: "all 0.15s ease",
-            }}
-          >
-            <span>🎯</span>
-            <span>{isQuiz ? "2. Testni ishlash" : "2. Topshiriq (Kod yozish)"}</span>
-          </button>
-        </div>
-
-        {isPassed && (
-          <div
-            style={{
-              padding: "10px 14px",
-              borderRadius: "8px",
-              background: "var(--badge-green-bg)",
-              color: "var(--badge-green)",
-              fontSize: "13px",
-              fontWeight: "700",
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-            }}
-          >
-            <span>✅</span>
-            <span>Ushbu topshiriq muvaffaqiyatli topshirilgan!</span>
-          </div>
-        )}
-
-        {/* THEORY CONTENT */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
           <div className="instructions-body">
             <FormattedContent content={task?.theory || task?.instructions} />
           </div>
@@ -396,30 +345,20 @@ export default function Workspace({
             </button>
           </div>
         </div>
-        </div>
       </div>
       )}
 
-      {/* MODE 2: ONLY TEST / CODE EDITOR (darslik hidden!) */}
+      {/* MODE 2: ONLY TEST / CODE EDITOR (darslik completely hidden!) */}
       {!isTheoryOnly && (
       <div className="editor-output-pane">
         {/* Editor Toolbar */}
         <div className="editor-toolbar">
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setLeftPaneMode("theory")}
-              title="Mavzu tushuntirishiga qaytish"
-              style={{ fontSize: "12px", padding: "5px 10px" }}
-            >
-              ← 📖 Darslik
-            </button>
-            <span style={{ fontSize: "12.5px", fontWeight: "800", color: "var(--text-primary)" }}>
-              {task?.title}
+            <span style={{ fontSize: "12px", fontWeight: "700", color: "var(--text-muted)", textTransform: "uppercase" }}>
+              {isQuiz ? "📝 Test savollari" : `${task?.language} Muharrir`}
             </span>
             <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-              {isQuiz ? `(Test: ${answeredCount}/${quizQuestions.length})` : `(${task?.language?.toUpperCase()} • Ctrl+Enter)`}
+              {isQuiz ? `(Belgilangan: ${answeredCount}/${quizQuestions.length})` : `(Ctrl + Enter = Tekshirish)`}
             </span>
             {!isQuiz && (
               <button
