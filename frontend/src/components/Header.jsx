@@ -3,6 +3,7 @@ import React from "react";
 export default function Header({
   currentTrack,
   onSelectTrack,
+  onGoHome,
   theme,
   onToggleTheme,
   userName,
@@ -18,7 +19,7 @@ export default function Header({
   return (
     <header className="app-header">
       {/* Brand Logo */}
-      <div className="brand" onClick={() => onSelectTrack("frontend")}>
+      <div className="brand" onClick={() => (onGoHome ? onGoHome() : onSelectTrack("frontend"))} title="Bosh sahifaga qaytish">
         <div className="brand-logo-badge">TH</div>
         <div className="brand-text">
           <div className="brand-title">
@@ -59,6 +60,18 @@ export default function Header({
 
       {/* Actions */}
       <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+        {onGoHome && (
+          <button
+            className="btn btn-ghost"
+            onClick={onGoHome}
+            title="Bosh sahifa"
+            style={{ fontSize: "13px", padding: "6px 10px" }}
+          >
+            <span>🏠</span>
+            <span className="hide-sm">Bosh sahifa</span>
+          </button>
+        )}
+
         {/* Certificate shortcut */}
         <button
           className="btn btn-secondary"

@@ -8,6 +8,7 @@ import CertificateVerifyModal from "./components/CertificateVerifyModal.jsx";
 import UserProfileModal from "./components/UserProfileModal.jsx";
 import AdminModal from "./components/AdminModal.jsx";
 import AuthModal from "./components/AuthModal.jsx";
+import HomePage from "./components/HomePage.jsx";
 
 export default function App() {
   // Theme (Dark / Light)
@@ -96,12 +97,56 @@ export default function App() {
   const [certificates, setCertificates] = useState([]);
   const [selectedCertForModal, setSelectedCertForModal] = useState(null);
 
-  // Modals
+  // Modals & View ("home" | "workspace")
+  const [activeView, setActiveView] = useState(() => {
+    const hasToken = Boolean(localStorage.getItem("thmind_auth_token"));
+    const savedView = localStorage.getItem("thmind_active_view");
+    return hasToken && savedView === "workspace" ? "workspace" : "home";
+  });
+  const [pendingTrackSlug, setPendingTrackSlug] = useState(null);
+  const [authInitialMode, setAuthInitialMode] = useState("login");
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showCertModal, setShowCertModal] = useState(false);
   const [showVerifyModal, setShowVerifyModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
+
+  const openAuth = (mode = "login") => {
+    setAuthInitialMode(mode);
+    setShowAuthModal(true);
+  };
+
+  const enterWorkspace = (slug) => {
+    const target = slug || currentTrackSlug || "frontend";
+    if (target !== currentTrackSlug) {
+      clearAutoAdvance();
+      setLockedNotice("");
+      setCurrentTrackSlug(target);
+      localStorage.setItem("thmind_last_track", target);
+      if (authToken) {
+        fetch("/api/auth/profile", {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ last_track_slug: target }),
+        }).catch(() => {});
+      }
+    }
+    setActiveView("workspace");
+    localStorage.setItem("thmind_active_view", "workspace");
+  };
+
+  const handleStartLearning = (slug) => {
+    const target = slug || currentTrackSlug || "frontend";
+    if (authUser) {
+      enterWorkspace(target);
+      return;
+    }
+    setPendingTrackSlug(target);
+    openAuth("login");
+  };
 
   const handleSaveUserName = async (name) => {
     setUserName(name);
@@ -126,7 +171,7 @@ export default function App() {
     }
   };
 
-  // Restore logged-in session on mount
+  // Restore logged-in session on mount (never forces login popup on initial load)
   useEffect(() => {
     let cancelled = false;
     async function restoreSession() {
@@ -134,7 +179,6 @@ export default function App() {
       if (!token) {
         if (!cancelled) {
           setAuthReady(true);
-          setShowAuthModal(true);
         }
         return;
       }
@@ -158,10 +202,11 @@ export default function App() {
         }
       } catch {
         localStorage.removeItem("thmind_auth_token");
+        localStorage.removeItem("thmind_active_view");
         if (!cancelled) {
           setAuthToken("");
           setAuthUser(null);
-          setShowAuthModal(true);
+          setActiveView("home");
         }
       } finally {
         if (!cancelled) setAuthReady(true);
@@ -184,15 +229,19 @@ export default function App() {
     setCurrentTask(null);
     setLastResult(null);
     setShowAuthModal(false);
-    if (user.last_track_slug) {
-      setCurrentTrackSlug(user.last_track_slug);
-      localStorage.setItem("thmind_last_track", user.last_track_slug);
-    }
+
+    const chosenTrack = pendingTrackSlug || user.last_track_slug || currentTrackSlug || "frontend";
+    setPendingTrackSlug(null);
+    setCurrentTrackSlug(chosenTrack);
+    localStorage.setItem("thmind_last_track", chosenTrack);
+    setActiveView("workspace");
+    localStorage.setItem("thmind_active_view", "workspace");
   };
 
   const handleLogout = () => {
     clearAutoAdvance();
     localStorage.removeItem("thmind_auth_token");
+    localStorage.removeItem("thmind_active_view");
     const newGuestId = "student-" + Math.floor(1000 + Math.random() * 9000);
     localStorage.setItem("thmind_user_id", newGuestId);
     localStorage.setItem("thmind_user_name", "Dasturchi Talaba");
@@ -206,7 +255,7 @@ export default function App() {
     setCurrentTask(null);
     setLastResult(null);
     setShowProfileModal(false);
-    setShowAuthModal(true);
+    setActiveView("home");
   };
 
   // Fetch track details
@@ -445,129 +494,156 @@ export default function App() {
   );
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
-      {/* 1. Header (Red & Blue Theme, Track switcher, Actions) */}
-      <Header
-        currentTrack={currentTrackSlug}
-        onSelectTrack={(slug) => {
-          if (slug !== currentTrackSlug) {
-            clearAutoAdvance();
-            setLockedNotice("");
-            setCurrentTrackSlug(slug);
-            localStorage.setItem("thmind_last_track", slug);
-            if (authToken) {
-              fetch("/api/auth/profile", {
-                method: "PUT",
-                headers: {
-                  "Content-Type": "application/json",
-                  Authorization: `Bearer ${authToken}`,
-                },
-                body: JSON.stringify({ last_track_slug: slug }),
-              }).catch(() => {});
-            }
-          }
-        }}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        userName={userName}
-        userPoints={totalUserPoints}
-        earnedCertificatesCount={certificates.length}
-        isAuthenticated={Boolean(authUser)}
-        onOpenAuth={() => setShowAuthModal(true)}
-        onOpenCertificates={() => {
-          if (certificates.length > 0) {
-            setSelectedCertForModal(existingCertForCurrentTrack || certificates[0]);
-            setShowCertModal(true);
-          } else {
-            setShowProfileModal(true);
-          }
-        }}
-        onOpenVerify={() => setShowVerifyModal(true)}
-        onOpenProfile={() => setShowProfileModal(true)}
-        onOpenAdmin={() => setShowAdminModal(true)}
-      />
-
-      {/* Network error banner if any */}
-      {fetchError && (
-        <div style={{ background: "var(--badge-red-bg)", color: "var(--badge-red)", padding: "8px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px" }}>
-          <span>⚠️ Serverga ulanishda uzilish: {fetchError}</span>
-          <button className="btn btn-secondary" onClick={() => fetchTrack(currentTrackSlug)} style={{ padding: "4px 10px", fontSize: "12px" }}>
-            🔄 Qayta urinish
-          </button>
-        </div>
-      )}
-
-      {/* Locked topic warning banner */}
-      {lockedNotice && (
-        <div style={{ background: "rgba(245, 158, 11, 0.16)", color: "#f59e0b", borderBottom: "1px solid rgba(245, 158, 11, 0.35)", padding: "8px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px", fontWeight: "600" }}>
-          <span>{lockedNotice}</span>
-          <button className="btn btn-ghost" onClick={() => setLockedNotice("")} style={{ padding: "2px 8px", fontSize: "12px" }}>
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* 2. Track Banner (Progress, Stats, Certificate button) */}
-      <TrackHeader
-        track={trackData?.track}
-        progress={currentTrackProgress}
-        hasCertificate={Boolean(existingCertForCurrentTrack)}
-        onClaimCertificate={() => {
-          if (existingCertForCurrentTrack) {
-            setSelectedCertForModal(existingCertForCurrentTrack);
-          } else {
-            setSelectedCertForModal(null);
-          }
-          setShowCertModal(true);
-        }}
-      />
-
-      {/* 3. Main Split View (Sidebar + Code Workspace) */}
-      <div className="workspace-layout">
-        {/* Module Sidebar */}
-        <ModuleSidebar
-          trackSlug={currentTrackSlug}
-          modules={trackData?.modules}
-          currentTaskId={currentTask?.id}
-          passedTaskIds={passedTaskIds}
-          onSelectTask={(task) => {
-            if (task.locked) {
-              showLockedNotice(task);
-              return;
-            }
-            clearAutoAdvance();
-            setLockedNotice("");
-            setCurrentTask(task);
-            setLastResult(null);
+    <>
+      {activeView === "home" ? (
+        <HomePage
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          authUser={authUser}
+          userName={userName}
+          userPoints={totalUserPoints}
+          progressByTrack={progressByTrack}
+          currentTrackSlug={currentTrackSlug}
+          onStartLearning={handleStartLearning}
+          onOpenAuth={(mode) => {
+            setPendingTrackSlug(null);
+            openAuth(mode);
           }}
-          onLockedTaskClick={showLockedNotice}
-          onRetry={() => fetchTrack(currentTrackSlug)}
+          onOpenVerify={() => setShowVerifyModal(true)}
+          onOpenProfile={() => setShowProfileModal(true)}
+          onOpenAdmin={() => setShowAdminModal(true)}
         />
-
-        {/* Code Editor & AI Evaluation Workspace */}
-        {currentTask ? (
-          <Workspace
-            task={currentTask}
-            isPassed={passedTaskIds.includes(currentTask.id)}
-            onCheckCode={handleCheckCode}
-            isChecking={isChecking}
-            lastResult={lastResult}
-            onAskAiHelp={handleAskAiHelp}
-            autoAdvanceInfo={autoAdvanceInfo}
-            onGoToNextTask={autoAdvanceInfo?.goNext}
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
+          {/* 1. Header (Red & Blue Theme, Track switcher, Actions) */}
+          <Header
+            currentTrack={currentTrackSlug}
+            onGoHome={() => {
+              clearAutoAdvance();
+              setActiveView("home");
+              localStorage.setItem("thmind_active_view", "home");
+            }}
+            onSelectTrack={(slug) => {
+              if (slug !== currentTrackSlug) {
+                clearAutoAdvance();
+                setLockedNotice("");
+                setCurrentTrackSlug(slug);
+                localStorage.setItem("thmind_last_track", slug);
+                if (authToken) {
+                  fetch("/api/auth/profile", {
+                    method: "PUT",
+                    headers: {
+                      "Content-Type": "application/json",
+                      Authorization: `Bearer ${authToken}`,
+                    },
+                    body: JSON.stringify({ last_track_slug: slug }),
+                  }).catch(() => {});
+                }
+              }
+            }}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            userName={userName}
+            userPoints={totalUserPoints}
+            earnedCertificatesCount={certificates.length}
+            isAuthenticated={Boolean(authUser)}
+            onOpenAuth={() => openAuth("login")}
+            onOpenCertificates={() => {
+              if (certificates.length > 0) {
+                setSelectedCertForModal(existingCertForCurrentTrack || certificates[0]);
+                setShowCertModal(true);
+              } else {
+                setShowProfileModal(true);
+              }
+            }}
+            onOpenVerify={() => setShowVerifyModal(true)}
+            onOpenProfile={() => setShowProfileModal(true)}
+            onOpenAdmin={() => setShowAdminModal(true)}
           />
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", gap: "12px" }}>
-            <div style={{ fontSize: "36px" }}>📝</div>
-            <div>{isLoadingTrack ? "Darslar yuklanmoqda..." : "Chap paneldagi topshiriqlardan birini tanlang"}</div>
-            {fetchError && (
-              <button className="btn btn-primary" onClick={() => fetchTrack(currentTrackSlug)}>
-                🔄 Qayta yuklash
+
+          {/* Network error banner if any */}
+          {fetchError && (
+            <div style={{ background: "var(--badge-red-bg)", color: "var(--badge-red)", padding: "8px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px" }}>
+              <span>⚠️ Serverga ulanishda uzilish: {fetchError}</span>
+              <button className="btn btn-secondary" onClick={() => fetchTrack(currentTrackSlug)} style={{ padding: "4px 10px", fontSize: "12px" }}>
+                🔄 Qayta urinish
               </button>
+            </div>
+          )}
+
+          {/* Locked topic warning banner */}
+          {lockedNotice && (
+            <div style={{ background: "rgba(245, 158, 11, 0.16)", color: "#f59e0b", borderBottom: "1px solid rgba(245, 158, 11, 0.35)", padding: "8px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px", fontWeight: "600" }}>
+              <span>{lockedNotice}</span>
+              <button className="btn btn-ghost" onClick={() => setLockedNotice("")} style={{ padding: "2px 8px", fontSize: "12px" }}>
+                ✕
+              </button>
+            </div>
+          )}
+
+          {/* 2. Track Banner (Progress, Stats, Certificate button) */}
+          <TrackHeader
+            track={trackData?.track}
+            progress={currentTrackProgress}
+            hasCertificate={Boolean(existingCertForCurrentTrack)}
+            onClaimCertificate={() => {
+              if (existingCertForCurrentTrack) {
+                setSelectedCertForModal(existingCertForCurrentTrack);
+              } else {
+                setSelectedCertForModal(null);
+              }
+              setShowCertModal(true);
+            }}
+          />
+
+          {/* 3. Main Split View (Sidebar + Code Workspace) */}
+          <div className="workspace-layout">
+            {/* Module Sidebar */}
+            <ModuleSidebar
+              trackSlug={currentTrackSlug}
+              modules={trackData?.modules}
+              currentTaskId={currentTask?.id}
+              passedTaskIds={passedTaskIds}
+              onSelectTask={(task) => {
+                if (task.locked) {
+                  showLockedNotice(task);
+                  return;
+                }
+                clearAutoAdvance();
+                setLockedNotice("");
+                setCurrentTask(task);
+                setLastResult(null);
+              }}
+              onLockedTaskClick={showLockedNotice}
+              onRetry={() => fetchTrack(currentTrackSlug)}
+            />
+
+            {/* Code Editor & AI Evaluation Workspace */}
+            {currentTask ? (
+              <Workspace
+                task={currentTask}
+                isPassed={passedTaskIds.includes(currentTask.id)}
+                onCheckCode={handleCheckCode}
+                isChecking={isChecking}
+                lastResult={lastResult}
+                onAskAiHelp={handleAskAiHelp}
+                autoAdvanceInfo={autoAdvanceInfo}
+                onGoToNextTask={autoAdvanceInfo?.goNext}
+              />
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", gap: "12px" }}>
+                <div style={{ fontSize: "36px" }}>📝</div>
+                <div>{isLoadingTrack ? "Darslar yuklanmoqda..." : "Chap paneldagi topshiriqlardan birini tanlang"}</div>
+                {fetchError && (
+                  <button className="btn btn-primary" onClick={() => fetchTrack(currentTrackSlug)}>
+                    🔄 Qayta yuklash
+                  </button>
+                )}
+              </div>
             )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* MODALS */}
 
@@ -575,9 +651,13 @@ export default function App() {
       {showAuthModal && (
         <AuthModal
           guestUserId={authUser ? null : userId}
+          initialMode={authInitialMode}
           canDismiss={true}
           onSuccess={handleAuthSuccess}
-          onClose={() => setShowAuthModal(false)}
+          onClose={() => {
+            setPendingTrackSlug(null);
+            setShowAuthModal(false);
+          }}
         />
       )}
 
@@ -630,6 +710,6 @@ export default function App() {
           onRefreshTracks={() => fetchTrack(currentTrackSlug)}
         />
       )}
-    </div>
+    </>
   );
 }

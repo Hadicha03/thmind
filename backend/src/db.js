@@ -3,15 +3,21 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import pg from "pg";
 import { catalog } from "./seed.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = path.resolve(__dirname, "../data");
-const dbPath = path.join(dataDir, "db.json");
+const dataDir = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : path.resolve(__dirname, "../data");
+const dbPath = process.env.DB_PATH
+  ? path.resolve(process.env.DB_PATH)
+  : path.join(dataDir, "db.json");
 
 function ensureDirectory() {
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
+  const dir = path.dirname(dbPath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
 }
 
@@ -112,8 +118,67 @@ function trackIdFor(slug) {
 
 class Database {
   constructor() {
+    this.pool = null;
+    this._pgSaveChain = Promise.resolve();
     ensureDirectory();
     this.load();
+  }
+
+  async init() {
+    const databaseUrl = process.env.DATABASE_URL;
+    if (!databaseUrl) {
+      return { storage: "file", path: dbPath };
+    }
+
+    try {
+      const useSsl = process.env.DATABASE_SSL !== "false";
+      this.pool = new pg.Pool({
+        connectionString: databaseUrl,
+        ssl: useSsl ? { rejectUnauthorized: false } : false,
+      });
+
+      await this.pool.query(`
+        CREATE TABLE IF NOT EXISTS thmind_state (
+          id TEXT PRIMARY KEY,
+          data JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+
+      const res = await this.pool.query("SELECT data FROM thmind_state WHERE id = $1", ["main"]);
+      if (res.rows.length > 0 && res.rows[0]?.data?.tracks && res.rows[0]?.data?.tasks?.length > 0) {
+        this.data = res.rows[0].data;
+        if (this.addMissingCatalogTracks()) {
+          this.save();
+        } else {
+          this.writeLocalFile();
+        }
+        console.log("✅ PostgreSQL ma'lumotlar bazasidan holat yuklandi.");
+      } else {
+        await this.pool.query(
+          `INSERT INTO thmind_state (id, data, updated_at)
+           VALUES ($1, $2::jsonb, NOW())
+           ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+          ["main", JSON.stringify(this.data)]
+        );
+        console.log("✅ PostgreSQL ma'lumotlar bazasi ishga tushirildi va saqlandi.");
+      }
+      return { storage: "postgres" };
+    } catch (err) {
+      console.error("⚠️ PostgreSQL ulanishida xatolik, lokal fayl rejimi ishlatiladi:", err.message);
+      this.pool = null;
+      return { storage: "file", path: dbPath };
+    }
+  }
+
+  getJwtSecret() {
+    if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+    if (!this.data.settings) this.data.settings = {};
+    if (!this.data.settings.jwt_secret) {
+      this.data.settings.jwt_secret = crypto.randomBytes(32).toString("hex");
+      this.save();
+    }
+    return this.data.settings.jwt_secret;
   }
 
   load() {
@@ -151,14 +216,38 @@ class Database {
     return true;
   }
 
-  save() {
+  writeLocalFile() {
     try {
       ensureDirectory();
+      const serialized = JSON.stringify(this.data, null, 2);
       const tmpPath = `${dbPath}.tmp`;
-      fs.writeFileSync(tmpPath, JSON.stringify(this.data, null, 2), "utf-8");
-      fs.renameSync(tmpPath, dbPath);
+      fs.writeFileSync(tmpPath, serialized, "utf-8");
+      try {
+        fs.renameSync(tmpPath, dbPath);
+      } catch {
+        fs.writeFileSync(dbPath, serialized, "utf-8");
+      }
     } catch (err) {
-      console.error("Ma'lumotlar bazasini saqlashda xatolik:", err);
+      console.error("Ma'lumotlar bazasini faylga saqlashda xatolik:", err);
+    }
+  }
+
+  save() {
+    this.writeLocalFile();
+    if (this.pool) {
+      const snapshot = JSON.stringify(this.data);
+      this._pgSaveChain = this._pgSaveChain
+        .then(() =>
+          this.pool.query(
+            `INSERT INTO thmind_state (id, data, updated_at)
+             VALUES ($1, $2::jsonb, NOW())
+             ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+            ["main", snapshot]
+          )
+        )
+        .catch((err) => {
+          console.error("⚠️ PostgreSQL'ga saqlashda xatolik:", err.message);
+        });
     }
   }
 

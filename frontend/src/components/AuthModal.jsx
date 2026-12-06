@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
 export default function AuthModal({
   guestUserId,
@@ -11,8 +11,13 @@ export default function AuthModal({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -202,23 +207,43 @@ export default function AuthModal({
               <label style={{ fontSize: "12.5px", fontWeight: "700", color: "var(--text-secondary)" }}>
                 Parol
               </label>
-              <input
-                type="password"
-                required
-                minLength={4}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Kamida 4 ta belgi"
-                style={{
-                  padding: "10px 14px",
-                  borderRadius: "8px",
-                  background: "var(--bg-card-secondary)",
-                  border: "1px solid var(--border-color)",
-                  color: "var(--text-primary)",
-                  fontSize: "14px",
-                  outline: "none",
-                }}
-              />
+              <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                <input
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={4}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Kamida 4 ta belgi"
+                  style={{
+                    width: "100%",
+                    padding: "10px 42px 10px 14px",
+                    borderRadius: "8px",
+                    background: "var(--bg-card-secondary)",
+                    border: "1px solid var(--border-color)",
+                    color: "var(--text-primary)",
+                    fontSize: "14px",
+                    outline: "none",
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  title={showPassword ? "Parolni yashirish" : "Parolni ko'rish"}
+                  style={{
+                    position: "absolute",
+                    right: "8px",
+                    background: "transparent",
+                    border: "none",
+                    cursor: "pointer",
+                    fontSize: "16px",
+                    color: "var(--text-muted)",
+                    padding: "4px",
+                  }}
+                >
+                  {showPassword ? "🙈" : "👁️"}
+                </button>
+              </div>
             </div>
 
             <button

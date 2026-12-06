@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import confetti from "canvas-confetti";
+import html2canvas from "html2canvas";
+import { jsPDF } from "jspdf";
 
 function ThMindLogo({ darkText = true }) {
   return (
@@ -331,20 +333,28 @@ function BackendCertificate({ cert }) {
           <ThMindLogo darkText={false} />
         </div>
 
-        <div
-          style={{
-            fontFamily: "'Playfair Display', Georgia, serif",
-            fontSize: "42px",
-            fontWeight: "800",
-            letterSpacing: "5px",
-            background: "linear-gradient(180deg, #fef08a 0%, #eab308 55%, #ca8a04 100%)",
-            WebkitBackgroundClip: "text",
-            WebkitTextFillColor: "transparent",
-            lineHeight: 1.1,
-            marginBottom: "8px",
-          }}
-        >
-          SERTIFIKAT
+        <div style={{ margin: "0 auto 6px", maxWidth: "420px" }}>
+          <svg viewBox="0 0 420 56" style={{ width: "100%", height: "54px", display: "block" }} aria-label="SERTIFIKAT">
+            <defs>
+              <linearGradient id="gold-title-grad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#fef08a" />
+                <stop offset="55%" stopColor="#eab308" />
+                <stop offset="100%" stopColor="#ca8a04" />
+              </linearGradient>
+            </defs>
+            <text
+              x="210"
+              y="44"
+              textAnchor="middle"
+              fontFamily="'Playfair Display', Georgia, serif"
+              fontSize="44"
+              fontWeight="800"
+              letterSpacing="5"
+              fill="url(#gold-title-grad)"
+            >
+              SERTIFIKAT
+            </text>
+          </svg>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "14px", marginBottom: "10px" }}>
@@ -443,32 +453,43 @@ function FrontendCertificate({ cert }) {
   return (
     <div className="certificate-container cert-theme-frontend">
       {/* Left edge blue accent */}
-      <div style={{ position: "absolute", left: 0, top: "40%", bottom: 0, width: "8px", background: "#2563eb" }} />
+      <div style={{ position: "absolute", left: 0, top: "40%", bottom: 0, width: "8px", background: "#2563eb", zIndex: 2 }} />
 
-      {/* Right dark navy code panel with diagonal red/blue divider */}
+      {/* Right dark navy polygon + diagonal red/blue stripes (SVG so html2canvas & print match 100%) */}
+      <svg
+        viewBox="0 0 800 540"
+        preserveAspectRatio="none"
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 1 }}
+        aria-hidden="true"
+      >
+        <polygon points="585,0 800,0 800,540 535,540" fill="#0a132c" />
+        <polygon points="562,0 574,0 524,540 512,540" fill="#ef4444" />
+        <polygon points="574,0 587,0 537,540 524,540" fill="#2563eb" />
+      </svg>
+
+      {/* Right panel decorative overlay content */}
       <div
         style={{
           position: "absolute",
           top: 0,
           right: 0,
           bottom: 0,
-          width: "32%",
-          background: "#0a132c",
-          clipPath: "polygon(18% 0, 100% 0, 100% 100%, 0% 100%)",
-          zIndex: 1,
+          width: "28%",
+          zIndex: 2,
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
           alignItems: "flex-end",
           padding: "28px 24px",
+          pointerEvents: "none",
         }}
       >
         <div
           style={{
             fontFamily: "monospace",
-            fontSize: "64px",
+            fontSize: "60px",
             fontWeight: "900",
-            color: "rgba(148, 163, 184, 0.16)",
+            color: "rgba(148, 163, 184, 0.18)",
             letterSpacing: "-4px",
             userSelect: "none",
           }}
@@ -495,24 +516,6 @@ function FrontendCertificate({ cert }) {
             <span key={idx} style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#94a3b8" }} />
           ))}
         </div>
-      </div>
-
-      {/* Red + Blue diagonal stripes */}
-      <div
-        style={{
-          position: "absolute",
-          top: 0,
-          right: "25%",
-          bottom: 0,
-          width: "70px",
-          pointerEvents: "none",
-          zIndex: 2,
-        }}
-      >
-        <svg viewBox="0 0 80 540" preserveAspectRatio="none" style={{ width: "100%", height: "100%" }}>
-          <polygon points="55,0 67,0 20,540 8,540" fill="#ef4444" />
-          <polygon points="67,0 80,0 33,540 20,540" fill="#2563eb" />
-        </svg>
       </div>
 
       {/* Main White Content (Left 68%) */}
@@ -630,7 +633,9 @@ export default function CertificateModal({
 }) {
   const [nameInput, setNameInput] = useState(userName || "");
   const [isClaiming, setIsClaiming] = useState(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [currentCert, setCurrentCert] = useState(certificate);
+  const certWrapperRef = useRef(null);
 
   useEffect(() => {
     setCurrentCert(certificate);
@@ -675,6 +680,49 @@ export default function CertificateModal({
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownloadPdf = async () => {
+    const target = certWrapperRef.current?.querySelector(".certificate-container") || certWrapperRef.current;
+    if (!target || !currentCert || isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    try {
+      if (document.fonts?.ready) {
+        await document.fonts.ready;
+      }
+      const canvas = await html2canvas(target, {
+        scale: 2.5,
+        useCORS: true,
+        backgroundColor: null,
+        logging: false,
+      });
+      const imgData = canvas.toDataURL("image/png");
+      const pdf = new jsPDF({
+        orientation: "landscape",
+        unit: "mm",
+        format: "a4",
+      });
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const margin = 8;
+      const maxW = pageW - margin * 2;
+      const maxH = pageH - margin * 2;
+      const ratio = Math.min(maxW / canvas.width, maxH / canvas.height);
+      const drawW = canvas.width * ratio;
+      const drawH = canvas.height * ratio;
+      const offsetX = (pageW - drawW) / 2;
+      const offsetY = (pageH - drawH) / 2;
+
+      pdf.addImage(imgData, "PNG", offsetX, offsetY, drawW, drawH, undefined, "FAST");
+      const safeName = String(currentCert.user_name || "oquvchi")
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]+/g, "_");
+      pdf.save(`THMind-Sertifikat-${currentCert.track_slug || "kurs"}-${safeName}.pdf`);
+    } catch (err) {
+      alert("PDF yuklab olishda xatolik: " + err.message);
+    } finally {
+      setIsDownloadingPdf(false);
+    }
   };
 
   const handleCopyId = () => {
@@ -767,17 +815,26 @@ export default function CertificateModal({
               </form>
             </div>
           ) : (
-            renderCertificateByTrack(currentCert)
+            <div ref={certWrapperRef} style={{ width: "100%", display: "flex", justifyContent: "center" }}>
+              {renderCertificateByTrack(currentCert)}
+            </div>
           )}
         </div>
 
         {currentCert && (
-          <div className="modal-footer no-print">
+          <div className="modal-footer no-print" style={{ flexWrap: "wrap", gap: "8px" }}>
             <button className="btn btn-secondary" onClick={handleCopyId}>
               📋 ID Nusxalash
             </button>
-            <button className="btn btn-primary" onClick={handlePrint}>
-              🖨️ Chop etish / PDF Saqlash
+            <button className="btn btn-secondary" onClick={handlePrint}>
+              🖨️ Chop etish
+            </button>
+            <button
+              className="btn btn-primary glow-red-blue"
+              onClick={handleDownloadPdf}
+              disabled={isDownloadingPdf}
+            >
+              {isDownloadingPdf ? "⏳ PDF tayyorlanmoqda..." : "📥 PDF yuklab olish"}
             </button>
             <button className="btn btn-ghost" onClick={onClose}>
               Yopish

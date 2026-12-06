@@ -1,7 +1,6 @@
 import express from "express";
 import cors from "cors";
 import jwt from "jsonwebtoken";
-import crypto from "node:crypto";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -15,15 +14,12 @@ const isProduction = process.env.NODE_ENV === "production";
 const HOST = process.env.HOST || (isProduction || process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
 
 if (isProduction && !process.env.JWT_SECRET) {
-  console.warn("⚠️ JWT_SECRET env o'zgaruvchisi topilmadi — vaqtinchalik random kalit ishlatiladi. Doimiy sessiya uchun Render Environment'da JWT_SECRET belgilang.");
+  console.warn("⚠️ JWT_SECRET env o'zgaruvchisi kiritilmagan — bazada saqlangan maxfiy kalit ishlatiladi. Render Environment'da JWT_SECRET belgilash tavsiya etiladi.");
 }
 if (isProduction && !process.env.ADMIN_PASSWORD) {
   console.warn("⚠️ ADMIN_PASSWORD env o'zgaruvchisi topilmadi — standart parol ishlatiladi. Render Environment'da ADMIN_PASSWORD belgilang.");
 }
 
-const JWT_SECRET =
-  process.env.JWT_SECRET ||
-  (isProduction ? crypto.randomBytes(32).toString("hex") : "thmind-student-jwt-secret-2026");
 const frontendDist = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../frontend/dist"
@@ -32,7 +28,7 @@ const frontendDist = path.resolve(
 function signStudentToken(user) {
   return jwt.sign(
     { id: user.id, email: user.email, role: user.role || "student" },
-    JWT_SECRET,
+    db.getJwtSecret(),
     { expiresIn: "365d" }
   );
 }
@@ -43,7 +39,7 @@ function getAuthenticatedUser(req) {
   const token = authHeader.slice(7).trim();
   if (!token) return null;
   try {
-    const payload = jwt.verify(token, JWT_SECRET);
+    const payload = jwt.verify(token, db.getJwtSecret());
     const user = db.findUserById(payload.id);
     if (!user) return null;
     const { password_hash: _, ...safeUser } = user;
@@ -586,14 +582,23 @@ process.on("unhandledRejection", (reason) => {
   console.error("⚠️ [Kutilmagan rad etish (unhandledRejection)]:", reason);
 });
 
-const server = app.listen(PORT, HOST, () => {
-  console.log(`🚀 TH Mind serveri ishga tushdi: http://${HOST}:${PORT}`);
-});
-
-server.on("error", (err) => {
-  if (err.code === "EADDRINUSE") {
-    console.error(`❌ Port ${PORT} allaqachon band qilingan!`);
-  } else {
-    console.error("❌ Server xatoligi:", err);
+async function startServer() {
+  const storageInfo = await db.init();
+  if (isProduction && storageInfo.storage !== "postgres" && !process.env.DATA_DIR && !process.env.DB_PATH) {
+    console.warn("⚠️ Diqqat: DATABASE_URL sozlanmagan. Render free rejimda server uxlaganda db.json tozalanishi mumkin!");
   }
-});
+
+  const server = app.listen(PORT, HOST, () => {
+    console.log(`🚀 TH Mind serveri ishga tushdi: http://${HOST}:${PORT} (${storageInfo.storage})`);
+  });
+
+  server.on("error", (err) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(`❌ Port ${PORT} allaqachon band qilingan!`);
+    } else {
+      console.error("❌ Server xatoligi:", err);
+    }
+  });
+}
+
+startServer();
