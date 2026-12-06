@@ -8,6 +8,7 @@ export default function ModuleSidebar({
   passedTaskIds,
   onSelectTask,
   onLockedTaskClick,
+  onClose,
   onRetry,
 }) {
   const theme = getTrackTheme(trackSlug);
@@ -33,18 +34,31 @@ export default function ModuleSidebar({
           <span>{theme.icon}</span>
           <span>{theme.label}</span>
         </span>
-        <span
-          style={{
-            fontSize: "11px",
-            background: theme.light,
-            color: theme.color,
-            padding: "2px 8px",
-            borderRadius: "10px",
-            fontWeight: "700",
-          }}
-        >
-          {allTasksCount} topshiriq
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <span
+            style={{
+              fontSize: "11px",
+              background: theme.light,
+              color: theme.color,
+              padding: "2px 8px",
+              borderRadius: "10px",
+              fontWeight: "700",
+            }}
+          >
+            {allTasksCount} topshiriq
+          </span>
+          {onClose && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={onClose}
+              title="Mavzular menyusini yopish"
+              style={{ padding: "2px 7px", fontSize: "14px" }}
+            >
+              ✕
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Modules List */}

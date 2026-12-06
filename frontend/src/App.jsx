@@ -110,6 +110,7 @@ export default function App() {
   const [showVerifyModal, setShowVerifyModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
+  const [showTopicsDrawer, setShowTopicsDrawer] = useState(false);
 
   const openAuth = (mode = "login") => {
     setAuthInitialMode(mode);
@@ -596,27 +597,34 @@ export default function App() {
             }}
           />
 
-          {/* 3. Main Split View (Sidebar + Code Workspace) */}
-          <div className="workspace-layout">
-            {/* Module Sidebar */}
-            <ModuleSidebar
-              trackSlug={currentTrackSlug}
-              modules={trackData?.modules}
-              currentTaskId={currentTask?.id}
-              passedTaskIds={passedTaskIds}
-              onSelectTask={(task) => {
-                if (task.locked) {
-                  showLockedNotice(task);
-                  return;
-                }
-                clearAutoAdvance();
-                setLockedNotice("");
-                setCurrentTask(task);
-                setLastResult(null);
-              }}
-              onLockedTaskClick={showLockedNotice}
-              onRetry={() => fetchTrack(currentTrackSlug)}
-            />
+          {/* 3. Main Full-Width Workspace (Topics drawer opens only on demand) */}
+          <div className="workspace-layout single-col">
+            {showTopicsDrawer && (
+              <div className="topics-drawer-backdrop" onClick={() => setShowTopicsDrawer(false)}>
+                <div className="topics-drawer-panel" onClick={(e) => e.stopPropagation()}>
+                  <ModuleSidebar
+                    trackSlug={currentTrackSlug}
+                    modules={trackData?.modules}
+                    currentTaskId={currentTask?.id}
+                    passedTaskIds={passedTaskIds}
+                    onSelectTask={(task) => {
+                      if (task.locked) {
+                        showLockedNotice(task);
+                        return;
+                      }
+                      clearAutoAdvance();
+                      setLockedNotice("");
+                      setCurrentTask(task);
+                      setLastResult(null);
+                      setShowTopicsDrawer(false);
+                    }}
+                    onLockedTaskClick={showLockedNotice}
+                    onClose={() => setShowTopicsDrawer(false)}
+                    onRetry={() => fetchTrack(currentTrackSlug)}
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Code Editor & AI Evaluation Workspace */}
             {currentTask ? (
@@ -629,11 +637,18 @@ export default function App() {
                 onAskAiHelp={handleAskAiHelp}
                 autoAdvanceInfo={autoAdvanceInfo}
                 onGoToNextTask={autoAdvanceInfo?.goNext}
+                onOpenTopics={() => setShowTopicsDrawer(true)}
+                totalTasksCount={trackData?.total_tasks || 0}
               />
             ) : (
               <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", gap: "12px" }}>
                 <div style={{ fontSize: "36px" }}>📝</div>
-                <div>{isLoadingTrack ? "Darslar yuklanmoqda..." : "Chap paneldagi topshiriqlardan birini tanlang"}</div>
+                <div>{isLoadingTrack ? "Darslar yuklanmoqda..." : "Mavzular tugmasini bosib topshiriq tanlang"}</div>
+                {!isLoadingTrack && (
+                  <button className="btn btn-secondary" onClick={() => setShowTopicsDrawer(true)}>
+                    📚 Mavzularni ochish
+                  </button>
+                )}
                 {fetchError && (
                   <button className="btn btn-primary" onClick={() => fetchTrack(currentTrackSlug)}>
                     🔄 Qayta yuklash

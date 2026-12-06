@@ -95,6 +95,8 @@ export default function Workspace({
   onAskAiHelp,
   autoAdvanceInfo,
   onGoToNextTask,
+  onOpenTopics,
+  totalTasksCount = 0,
 }) {
   // Left pane mode: 'theory' (Darslik / Tushuntirish) or 'task' (Amaliy Topshiriq)
   const [leftPaneMode, setLeftPaneMode] = useState("theory");
@@ -107,6 +109,7 @@ export default function Workspace({
 
   const [activeTab, setActiveTab] = useState("tests"); // 'tests', 'ai', 'preview', 'ask'
   const [showTaskPrompt, setShowTaskPrompt] = useState(false);
+  const [showResultsModal, setShowResultsModal] = useState(false);
   const [question, setQuestion] = useState("");
   const [aiAnswers, setAiAnswers] = useState([]);
   const [isAskingAi, setIsAskingAi] = useState(false);
@@ -139,6 +142,7 @@ export default function Workspace({
       // Default to theory view so student reads explanation first
       setLeftPaneMode(isPassed ? "task" : "theory");
       setShowTaskPrompt(false);
+      setShowResultsModal(false);
       setAiAnswers([]);
       setQuestion("");
       setActiveTab("tests");
@@ -153,14 +157,15 @@ export default function Workspace({
     }
   };
 
-  // When lastResult arrives, switch tab appropriately
+  // When lastResult arrives, open results modal & select appropriate tab
   useEffect(() => {
     if (lastResult) {
-      if (lastResult.passed) {
+      if (lastResult.passed && !isQuiz) {
         setActiveTab("ai");
       } else {
         setActiveTab("tests");
       }
+      setShowResultsModal(true);
     }
   }, [lastResult]);
 
@@ -262,9 +267,21 @@ export default function Workspace({
 
   return (
     <div className="editor-main-area single-pane">
-      {/* Persistent Top Bar: Darslik <-> Test/Code Switcher */}
+      {/* Persistent Top Bar: Mavzular drawer button + Darslik <-> Test/Code Switcher */}
       <div className="workspace-top-switcher">
         <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+          {onOpenTopics && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={onOpenTopics}
+              title="Mavzular ro'yxatini ochish"
+              style={{ fontSize: "12.5px", padding: "6px 12px", flexShrink: 0 }}
+            >
+              <span>📚</span>
+              <span>Mavzular{totalTasksCount ? ` (${totalTasksCount})` : ""}</span>
+            </button>
+          )}
           <h2 className="instructions-title" style={{ fontSize: "15px", margin: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
             {task?.title}
           </h2>
@@ -372,7 +389,48 @@ export default function Workspace({
             )}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            {lastResult && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setActiveTab("tests");
+                  setShowResultsModal(true);
+                }}
+                style={{
+                  fontSize: "12px",
+                  padding: "5px 10px",
+                  color: lastResult.passed ? "var(--badge-green)" : "var(--badge-red)",
+                }}
+              >
+                {lastResult.passed ? "✅ Natija" : "⚠️ Natija"}
+              </button>
+            )}
+            {(task?.language === "html" || task?.language === "css") && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setActiveTab("preview");
+                  setShowResultsModal(true);
+                }}
+                style={{ fontSize: "12px", padding: "5px 10px" }}
+              >
+                🌐 Jonli natija
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                setActiveTab("ask");
+                setShowResultsModal(true);
+              }}
+              style={{ fontSize: "12px", padding: "5px 10px" }}
+            >
+              💬 AI Ustoz{aiAnswers.length > 0 ? ` (${aiAnswers.length})` : ""}
+            </button>
             <button className="btn btn-ghost" onClick={handleReset} title="Kodni tozalash va tiklash" style={{ fontSize: "12px", padding: "4px 8px" }}>
               Tiklash
             </button>
@@ -462,91 +520,103 @@ export default function Workspace({
         </div>
         )}
 
-        {/* Results / Bottom Tabs */}
-        <div className="results-pane">
-          {autoAdvanceInfo && (
-            <div
-              style={{
-                background: "var(--badge-green-bg)",
-                color: "var(--badge-green)",
-                borderBottom: "1px solid rgba(34, 197, 94, 0.3)",
-                padding: "8px 16px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "12px",
-                fontSize: "13px",
-                fontWeight: "700",
-              }}
-            >
-              <span>
-                🎉 Ajoyib natija! Keyingi mavzuga avtomatik o'tilmoqda:{" "}
-                <strong>{autoAdvanceInfo.nextTaskTitle}</strong>...
-              </span>
-              {onGoToNextTask && (
-                <button
-                  className="btn btn-primary"
-                  onClick={onGoToNextTask}
-                  style={{ padding: "4px 12px", fontSize: "12px" }}
-                >
-                  Hozir o'tish ➡️
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="results-tabs">
-            <button
-              className={`results-tab-btn ${activeTab === "tests" ? "active" : ""}`}
-              onClick={() => setActiveTab("tests")}
-            >
-              <span>🧪</span>
-              <span>Test Natijalari</span>
-              {lastResult && (
-                <span
-                  style={{
-                    fontSize: "11px",
-                    padding: "1px 6px",
-                    borderRadius: "10px",
-                    background: lastResult.passed ? "var(--badge-green-bg)" : "var(--badge-red-bg)",
-                    color: lastResult.passed ? "var(--badge-green)" : "var(--badge-red)",
-                  }}
-                >
-                  {lastResult.passed ? "Muvaffaqiyatli" : "Xatolar bor"}
-                </span>
-              )}
-            </button>
-
-            <button
-              className={`results-tab-btn ${activeTab === "ai" ? "active" : ""}`}
-              onClick={() => setActiveTab("ai")}
-            >
-              <span>🤖</span>
-              <span>AI Ustoz Tahlili</span>
-              {lastResult?.ai_analysis && <span style={{ color: "var(--blue-500)" }}>•</span>}
-            </button>
-
-            {(task?.language === "html" || task?.language === "css") && (
-              <button
-                className={`results-tab-btn ${activeTab === "preview" ? "active" : ""}`}
-                onClick={() => setActiveTab("preview")}
-              >
-                <span>🌐</span>
-                <span>Jonli Natija (Live Preview)</span>
+        {/* On-demand Results / AI / Preview Modal (does NOT block test or code editor!) */}
+        {showResultsModal && (
+        <div className="modal-overlay" onClick={() => setShowResultsModal(false)}>
+          <div className="modal-card" style={{ maxWidth: "780px" }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <span style={{ fontSize: "18px" }}>🧪</span>
+                <h3 style={{ fontSize: "15px", fontWeight: "800" }}>Natijalar va AI Ustoz</h3>
+              </div>
+              <button className="btn btn-ghost" onClick={() => setShowResultsModal(false)} style={{ fontSize: "16px" }}>
+                ✕
               </button>
+            </div>
+
+            {autoAdvanceInfo && (
+              <div
+                style={{
+                  background: "var(--badge-green-bg)",
+                  color: "var(--badge-green)",
+                  borderBottom: "1px solid rgba(34, 197, 94, 0.3)",
+                  padding: "10px 18px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                  fontSize: "13px",
+                  fontWeight: "700",
+                }}
+              >
+                <span>
+                  🎉 Ajoyib natija! Keyingi mavzuga avtomatik o'tilmoqda:{" "}
+                  <strong>{autoAdvanceInfo.nextTaskTitle}</strong>...
+                </span>
+                {onGoToNextTask && (
+                  <button
+                    className="btn btn-primary"
+                    onClick={onGoToNextTask}
+                    style={{ padding: "5px 12px", fontSize: "12px" }}
+                  >
+                    Hozir o'tish ➡️
+                  </button>
+                )}
+              </div>
             )}
 
-            <button
-              className={`results-tab-btn ${activeTab === "ask" ? "active" : ""}`}
-              onClick={() => setActiveTab("ask")}
-            >
-              <span>💬</span>
-              <span>AI Savol-Javob</span>
-              {aiAnswers.length > 0 && <span>({aiAnswers.length})</span>}
-            </button>
-          </div>
+            <div className="results-tabs" style={{ padding: "0 14px" }}>
+              <button
+                className={`results-tab-btn ${activeTab === "tests" ? "active" : ""}`}
+                onClick={() => setActiveTab("tests")}
+              >
+                <span>🧪</span>
+                <span>Test Natijalari</span>
+                {lastResult && (
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      padding: "1px 6px",
+                      borderRadius: "10px",
+                      background: lastResult.passed ? "var(--badge-green-bg)" : "var(--badge-red-bg)",
+                      color: lastResult.passed ? "var(--badge-green)" : "var(--badge-red)",
+                    }}
+                  >
+                    {lastResult.passed ? "Muvaffaqiyatli" : "Xatolar bor"}
+                  </span>
+                )}
+              </button>
 
-          <div className="results-content">
+              <button
+                className={`results-tab-btn ${activeTab === "ai" ? "active" : ""}`}
+                onClick={() => setActiveTab("ai")}
+              >
+                <span>🤖</span>
+                <span>AI Ustoz Tahlili</span>
+                {lastResult?.ai_analysis && <span style={{ color: "var(--blue-500)" }}>•</span>}
+              </button>
+
+              {(task?.language === "html" || task?.language === "css") && (
+                <button
+                  className={`results-tab-btn ${activeTab === "preview" ? "active" : ""}`}
+                  onClick={() => setActiveTab("preview")}
+                >
+                  <span>🌐</span>
+                  <span>Jonli Natija</span>
+                </button>
+              )}
+
+              <button
+                className={`results-tab-btn ${activeTab === "ask" ? "active" : ""}`}
+                onClick={() => setActiveTab("ask")}
+              >
+                <span>💬</span>
+                <span>AI Savol-Javob</span>
+                {aiAnswers.length > 0 && <span>({aiAnswers.length})</span>}
+              </button>
+            </div>
+
+            <div className="results-content" style={{ maxHeight: "55vh", minHeight: "220px" }}>
             {/* TAB 1: Tests */}
             {activeTab === "tests" && (
               <div>
@@ -685,8 +755,15 @@ export default function Workspace({
                 </div>
               </div>
             )}
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-secondary" onClick={() => setShowResultsModal(false)}>
+                Yopish
+              </button>
+            </div>
           </div>
         </div>
+        )}
       </div>
       )}
     </div>
